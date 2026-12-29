@@ -26,6 +26,17 @@ export const DoseCalculatorPage: React.FC = () => {
   const [quickRes, setQuickRes] = useState<any>(null);
   const [quickErr, setQuickErr] = useState<string | null>(null);
 
+  // Quick Group Dose (Avg Weight × Number of Animals) — for bulk powder/stock requirement estimation
+  const [avgGrp, setAvgGrp] = useState({
+    avg_weight_g: '200',
+    num_animals: '6',
+    std_dose: '400',
+    dose_unit: 'mg/kg',
+    freq_per_day: '1',
+    duration_days: '14',
+    overage_pct: '0',
+  });
+
   // Dilution C1V1 = C2V2 calculator
   const [dil, setDil] = useState({ c1: '100', v1: '', c2: '20', v2: '10', conc_unit: 'mg/mL', vol_unit: 'mL' });
   const [dilRes, setDilRes] = useState<any>(null);
@@ -431,6 +442,80 @@ export const DoseCalculatorPage: React.FC = () => {
           )}
         </Card>
       </div>
+
+      {/* Quick Group Dose (Avg Weight × Number of Animals) */}
+      {(() => {
+        const wG = Number(avgGrp.avg_weight_g);
+        const n = Number(avgGrp.num_animals);
+        const doseRaw = Number(avgGrp.std_dose);
+        const freq = Math.max(1, Number(avgGrp.freq_per_day) || 1);
+        const days = Math.max(1, Number(avgGrp.duration_days) || 1);
+        const overPct = Math.max(0, Number(avgGrp.overage_pct) || 0);
+        const valid = wG > 0 && n >= 1 && doseRaw >= 0;
+        const wKg = valid ? wG / 1000 : 0;
+        const doseMgPerKg = avgGrp.dose_unit === 'µg/kg' ? doseRaw / 1000 : doseRaw;
+        const perAnimalMg = valid ? doseMgPerKg * wKg : 0;
+        const perAdminGroupMg = valid ? perAnimalMg * n : 0;
+        const perDayGroupMg = perAdminGroupMg * freq;
+        const totalStudyMg = perDayGroupMg * days;
+        const factor = 1 + overPct / 100;
+        return (
+          <Card
+            title="Quick Group Dose (Avg Weight × n)"
+            subtitle="Formula: Total Group Dose (mg) = Std Dose (mg/kg) × Avg Body Weight (kg) × Number of Animals"
+          >
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+              <div><FieldLabel>Avg Weight (g)</FieldLabel><Input type="number" step="any" min="0" value={avgGrp.avg_weight_g} onChange={(e) => setAvgGrp({ ...avgGrp, avg_weight_g: e.target.value })} /></div>
+              <div><FieldLabel>No. of Animals (n)</FieldLabel><Input type="number" step="1" min="1" value={avgGrp.num_animals} onChange={(e) => setAvgGrp({ ...avgGrp, num_animals: e.target.value })} /></div>
+              <div><FieldLabel>Std Dose</FieldLabel><Input type="number" step="any" min="0" value={avgGrp.std_dose} onChange={(e) => setAvgGrp({ ...avgGrp, std_dose: e.target.value })} /></div>
+              <div>
+                <FieldLabel>Dose Unit</FieldLabel>
+                <Select value={avgGrp.dose_unit} onChange={(e) => setAvgGrp({ ...avgGrp, dose_unit: e.target.value })}>
+                  <option value="mg/kg">mg/kg</option>
+                  <option value="µg/kg">µg/kg</option>
+                </Select>
+              </div>
+              <div><FieldLabel>Freq (/day)</FieldLabel><Input type="number" step="1" min="1" value={avgGrp.freq_per_day} onChange={(e) => setAvgGrp({ ...avgGrp, freq_per_day: e.target.value })} /></div>
+              <div><FieldLabel>Days</FieldLabel><Input type="number" step="1" min="1" value={avgGrp.duration_days} onChange={(e) => setAvgGrp({ ...avgGrp, duration_days: e.target.value })} /></div>
+              <div><FieldLabel>Overage (%)</FieldLabel><Input type="number" step="any" min="0" value={avgGrp.overage_pct} onChange={(e) => setAvgGrp({ ...avgGrp, overage_pct: e.target.value })} /></div>
+            </div>
+
+            {valid ? (
+              <div className="mt-4 p-4 rounded-lg border bg-teal-50 border-teal-200 text-teal-900 dark:bg-teal-900/30 dark:border-teal-700 dark:text-teal-100 text-xs space-y-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
+                  <div>
+                    <div className="text-[11px] opacity-75">Avg Dose / Animal</div>
+                    <div className="text-lg font-bold">{perAnimalMg.toFixed(4)} mg</div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] opacity-75">Group Total / Admin</div>
+                    <div className="text-lg font-bold">{perAdminGroupMg.toFixed(4)} mg</div>
+                    {overPct > 0 && <div className="text-[10px] opacity-75">+{overPct}%: {(perAdminGroupMg * factor).toFixed(4)} mg</div>}
+                  </div>
+                  <div>
+                    <div className="text-[11px] opacity-75">Group Total / Day ({freq}×)</div>
+                    <div className="text-lg font-bold">{perDayGroupMg.toFixed(4)} mg</div>
+                    {overPct > 0 && <div className="text-[10px] opacity-75">+{overPct}%: {(perDayGroupMg * factor).toFixed(4)} mg</div>}
+                  </div>
+                  <div>
+                    <div className="text-[11px] opacity-75">Entire Study ({days} days)</div>
+                    <div className="text-xl font-bold">{totalStudyMg.toFixed(2)} mg</div>
+                    {overPct > 0 && <div className="text-[10px] opacity-75">+{overPct}%: {(totalStudyMg * factor).toFixed(2)} mg</div>}
+                  </div>
+                </div>
+                <div className="pt-2 border-t border-current/15 font-mono text-[12px]">
+                  {avgGrp.std_dose} {avgGrp.dose_unit} × {wKg.toFixed(4)} kg × {n} = <strong>{perAdminGroupMg.toFixed(4)} mg / admin</strong>
+                </div>
+                <p className="text-[11px] opacity-80 italic">
+                  Note: Exact for estimating total group drug/powder requirement (mathematically equal to summing individual doses). For administering to each animal, dose using each animal's actual individual body weight when weights vary appreciably.
+                </p>
+              </div>
+            ) : (
+              <p className="mt-3 text-xs text-red-600">Enter valid average body weight (&gt; 0 g), number of animals (≥ 1), and std dose (≥ 0).</p>
+            )}
+          </Card>
+        );
+      })()}
 
       {/* Group Dose Plans */}
       {!activeProject ? (
