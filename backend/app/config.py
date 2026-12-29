@@ -35,6 +35,12 @@ class Settings:
     DEFAULT_MAX_VOLUME_ML_PER_KG: float = 10.0
 
     def __init__(self) -> None:
+        # Normalize postgres:// or postgresql:// URLs from Neon/Supabase/Render for SQLAlchemy + psycopg2
+        if self.DATABASE_URL.startswith("postgres://"):
+            self.DATABASE_URL = self.DATABASE_URL.replace("postgres://", "postgresql+psycopg2://", 1)
+        elif self.DATABASE_URL.startswith("postgresql://"):
+            self.DATABASE_URL = self.DATABASE_URL.replace("postgresql://", "postgresql+psycopg2://", 1)
+
         if not self.SECRET_KEY:
             # Persist a locally generated secret key file so tokens remain valid across restarts
             key_file = BASE_DIR / ".secret_key"
