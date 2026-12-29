@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Activity,
+  Camera,
   ClipboardCheck,
   FileText,
   FlaskConical,
@@ -28,6 +29,7 @@ const NAV_ITEMS: { id: NavRoute; label: string; icon: React.ComponentType<{ clas
   { id: 'projects', label: 'Research Projects', icon: FolderKanban },
   { id: 'subjects', label: 'Subject Manager', icon: Users },
   { id: 'weights', label: 'Body Weights', icon: Scale },
+  { id: 'sex-id', label: 'Sex Identifier', icon: Camera },
   { id: 'randomization', label: 'Randomization & Blinding', icon: Shuffle },
   { id: 'dosing', label: 'Extract Dose Calculator', icon: FlaskConical },
   { id: 'behavior', label: 'Behavioral Arena', icon: Timer },

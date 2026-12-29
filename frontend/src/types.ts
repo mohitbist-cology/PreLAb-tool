@@ -151,6 +151,7 @@ export type NavRoute =
   | 'projects'
   | 'subjects'
   | 'weights'
+  | 'sex-id'
   | 'randomization'
   | 'dosing'
   | 'behavior'

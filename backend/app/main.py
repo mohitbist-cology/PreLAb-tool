@@ -20,6 +20,7 @@ from app.routers import (
     randomization,
     reports,
     sample_size,
+    sex_id,
     subjects,
 )
 from app.seed import seed_builtin_assays, seed_demo_users_and_project
@@ -73,6 +74,7 @@ for router in (
     behavior.router,
     reports.router,
     audit.router,
+    sex_id.router,
 ):
     app.include_router(router, prefix=settings.API_V1_PREFIX)
 

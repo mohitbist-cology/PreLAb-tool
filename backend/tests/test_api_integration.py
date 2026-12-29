@@ -233,3 +233,22 @@ def test_strict_per_user_data_isolation(client):
     # Alice CAN delete her own project even with Researcher role
     assert client.delete(f"/api/v1/projects/{apid}", headers=alice_h).status_code == 204
     assert client.get("/api/v1/projects", headers=alice_h).json() == []
+
+
+def test_sex_id_endpoints(client):
+    pi_h = _login(client, "pi@prelab.demo")
+    st = client.get("/api/v1/sex-id/status", headers=pi_h)
+    assert st.status_code == 200
+    assert "ai_configured" in st.json()
+
+    projects = client.get("/api/v1/projects", headers=pi_h).json()
+    subjects = client.get(f"/api/v1/subjects/project/{projects[0]['id']}", headers=pi_h).json()
+    sid = subjects[0]["id"]
+    applied = client.post(
+        "/api/v1/sex-id/apply",
+        headers=pi_h,
+        json={"subject_id": sid, "confirmed_sex": "Male", "method": "AGD Ruler", "agd_mm": 12.5, "notes": "Test AGD log"},
+    )
+    assert applied.status_code == 200
+    assert applied.json()["sex"] == "Male"
+    assert applied.json()["agd_index"] is not None
