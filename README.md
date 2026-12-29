@@ -4,6 +4,7 @@
 **Version:** `1.0.0`
 
 PreLab Toolkit is a full-stack, scientifically validated preclinical research management platform built for M.Pharm students, PhD scholars, pharmacologists, toxicologists, academic research institutions, animal house facilities, and pharmaceutical research laboratories.
+Developed by Mr.Mohit Bisht an PG Research Scholor (Pharmacology) at Uttaranchal Institute of Pharmaceutical Sciences, Uttaranchal University, Dehradun
 
 ---
 
