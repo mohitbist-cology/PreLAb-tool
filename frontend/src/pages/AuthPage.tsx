@@ -60,16 +60,16 @@ export const AuthPage: React.FC = () => {
             </h2>
             <p className="mt-4 text-sm text-slate-300 leading-relaxed">
               Built for M.Pharm scholars, PhD researchers, pharmacologists, toxicologists, and preclinical facilities.
-              Unify exact statistical power calculations, seeded randomization & encrypted blinding, safety-gated dosing,
+              Unify animal tracking, daily/weekly body weights, seeded randomization & encrypted blinding, extract dose calculations,
               and real-time behavioral observation in one ALCOA+-oriented workspace.
             </p>
           </div>
 
           <div className="mt-10 grid grid-cols-2 gap-4 max-w-lg">
             {[
-              ['Exact Noncentral t / F', 'Validated against SciPy & statsmodels with IAEC justification drafts.'],
+              ['Body Weight Tracking', 'Daily & weekly batch weigh-ins with trend charts and % loss alerts.'],
               ['Encrypted Blinding', 'Seeded weight/sex stratification with PBKDF2 + Fernet master keys.'],
-              ['Safety-Gated Dosing', 'Live weight recalculation, volume warnings, and C₁V₁ = C₂V₂ dilutions.'],
+              ['Extract Dose Calculator', 'Simple std dose × kg formula, group plans & C₁V₁ = C₂V₂ dilutions.'],
               ['Behavioral Multi-Timer', 'Touchscreen arena, auto-recovery, long/wide CSV & Excel exports.'],
             ].map(([title, desc]) => (
               <div key={title} className="p-3.5 rounded-lg bg-navy-800/80 border border-navy-700/80">

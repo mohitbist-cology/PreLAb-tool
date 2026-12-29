@@ -98,7 +98,7 @@ export const ProjectsPage: React.FC = () => {
         <div>
           <h1 className="text-xl font-bold text-navy-900 dark:text-white">Research Projects</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Centralized study workspace linking sample sizes, animals, randomization, dosing, and behavioral assays.
+            Centralized study workspace linking animals, body weights, randomization, dosing, and behavioral assays.
           </p>
         </div>
         {canEdit && (

@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   Activity,
-  BarChart3,
   ClipboardCheck,
   FileText,
   FlaskConical,
@@ -27,7 +26,6 @@ import { Badge } from './ui';
 const NAV_ITEMS: { id: NavRoute; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'projects', label: 'Research Projects', icon: FolderKanban },
-  { id: 'sample-size', label: 'Sample Size & Power', icon: BarChart3 },
   { id: 'subjects', label: 'Subject Manager', icon: Users },
   { id: 'weights', label: 'Body Weights', icon: Scale },
   { id: 'randomization', label: 'Randomization & Blinding', icon: Shuffle },
@@ -40,8 +38,8 @@ const NAV_ITEMS: { id: NavRoute; label: string; icon: React.ComponentType<{ clas
 
 const MOBILE_TABS: { id: NavRoute; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'overview', label: 'Home', icon: LayoutDashboard },
-  { id: 'sample-size', label: 'Power', icon: BarChart3 },
   { id: 'subjects', label: 'Animals', icon: Users },
+  { id: 'weights', label: 'Weights', icon: Scale },
   { id: 'dosing', label: 'Dose', icon: FlaskConical },
   { id: 'behavior', label: 'Arena', icon: Timer },
 ];

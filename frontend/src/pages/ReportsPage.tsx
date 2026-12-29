@@ -106,7 +106,7 @@ export const ReportsPage: React.FC = () => {
 
       <Card title="Module-Specific Documents">
         <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-          Individual <strong>Sample Size PDF reports</strong> (with IAEC/IACUC justification drafts), <strong>Blinded Cage Cards PDF</strong>, <strong>Encrypted Master Keys</strong>, and <strong>Daily Dosing Worksheets (PDF & Excel)</strong> are also downloadable directly inside their respective modules so they reflect exact live parameters and safety status.
+          Individual <strong>Blinded Cage Cards PDF</strong>, <strong>Encrypted Master Keys</strong>, and <strong>Daily Dosing Worksheets (PDF & Excel)</strong> are also downloadable directly inside their respective modules so they reflect exact live parameters and safety status.
         </p>
       </Card>
     </div>

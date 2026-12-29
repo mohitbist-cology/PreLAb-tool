@@ -149,7 +149,6 @@ export interface BehavioralAssay {
 export type NavRoute =
   | 'overview'
   | 'projects'
-  | 'sample-size'
   | 'subjects'
   | 'weights'
   | 'randomization'

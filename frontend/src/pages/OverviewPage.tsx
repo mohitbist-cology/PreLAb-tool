@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
-  BarChart3,
   CheckCircle2,
   Circle,
   FlaskConical,
@@ -61,8 +60,8 @@ export const OverviewPage: React.FC = () => {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => setRoute('sample-size')}>
-            <BarChart3 className="w-3.5 h-3.5" /> New Power Calc
+          <Button variant="outline" size="sm" onClick={() => setRoute('dosing')}>
+            <FlaskConical className="w-3.5 h-3.5" /> Extract Dose Calc
           </Button>
           <Button size="sm" onClick={() => setRoute('behavior')}>
             <Timer className="w-3.5 h-3.5" /> Launch Arena
@@ -205,9 +204,9 @@ export const OverviewPage: React.FC = () => {
       <Card title="Integrated Preclinical Workflow" subtitle="Jump straight into each linked research module">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {[
-            { id: 'sample-size', title: '1. Sample Size & Power', desc: 'Exact noncentral t/F power analysis & IAEC justification draft.' },
-            { id: 'subjects', title: '2. Subject & Randomization', desc: 'Enroll animals, track weights, stratify & encrypt blinding keys.' },
-            { id: 'dosing', title: '3. Dose Calculation Engine', desc: 'Group requirements, safety ceiling checks & C₁V₁=C₂V₂ dilutions.' },
+            { id: 'subjects', title: '1. Subject Manager', desc: 'Enroll animals, bulk import CSV/Excel, and track clinical observations.' },
+            { id: 'weights', title: '2. Body Weight Tracker', desc: 'Daily & weekly weigh-ins with trend charts and % change alerts.' },
+            { id: 'dosing', title: '3. Extract Dose Calculator', desc: 'Direct std dose × weight calculation, group plans & C₁V₁=C₂V₂ dilutions.' },
             { id: 'behavior', title: '4. Behavioral Arena', desc: 'Live multi-timer observation with long/wide scientific exports.' },
           ].map((card) => (
             <button
