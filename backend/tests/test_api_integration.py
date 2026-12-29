@@ -1,0 +1,235 @@
+from __future__ import annotations
+
+from app.services.behavior import summarize_session_events
+
+
+def _login(client, email: str, password: str = "prelab123") -> dict[str, str]:
+    resp = client.post("/api/v1/auth/login", json={"email": email, "password": password})
+    assert resp.status_code == 200, resp.text
+    token = resp.json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_behavior_summary():
+    events = [
+        {"event_key": "open_arm", "event_label": "Open Arm", "event_type": "state", "start_time_sec": 10.0, "duration_sec": 40.0, "is_deleted": False},
+        {"event_key": "open_arm", "event_label": "Open Arm", "event_type": "state", "start_time_sec": 90.0, "duration_sec": 20.0, "is_deleted": False},
+        {"event_key": "open_arm_entry", "event_label": "Open Arm Entry", "event_type": "count", "start_time_sec": 10.0, "duration_sec": 0.0, "is_deleted": False},
+        {"event_key": "closed_arm", "event_label": "Closed Arm", "event_type": "state", "start_time_sec": 0.0, "duration_sec": 10.0, "is_deleted": True},
+    ]
+    s = summarize_session_events(events, total_duration_sec=300.0)
+    assert s["active_event_count"] == 3
+    assert s["deleted_event_count"] == 1
+    oa = next(m for m in s["metrics"] if m["event_key"] == "open_arm")
+    assert oa["total_duration_sec"] == 60.0
+    assert oa["percent_of_session"] == 20.0
+    assert oa["first_latency_sec"] == 10.0
+
+
+def test_full_api_workflow_and_observer_blinding(client):
+    pi_h = _login(client, "pi@prelab.demo")
+    obs_h = _login(client, "observer@prelab.demo")
+
+    # Dashboard overview
+    ov = client.get("/api/v1/projects/dashboard/overview", headers=pi_h)
+    assert ov.status_code == 200
+    assert ov.json()["metrics"]["registered_animals"] >= 24
+
+    projects = client.get("/api/v1/projects", headers=pi_h).json()
+    pid = projects[0]["id"]
+
+    # Duplicate animal ID rejected
+    dup = client.post(
+        f"/api/v1/subjects/project/{pid}",
+        headers=pi_h,
+        json={"animal_id": "SIM-RAT-001", "species": "Rat", "strain": "Wistar", "sex": "Male", "baseline_weight_g": 180.0},
+    )
+    assert dup.status_code == 409
+
+    # Observer sees blinded group code only (never actual group name or group_id)
+    obs_subjects = client.get(f"/api/v1/subjects/project/{pid}", headers=obs_h).json()
+    assert obs_subjects[0]["group_id"] is None
+    assert obs_subjects[0]["group_name"].startswith("GRP-")
+
+    # Observer forbidden from unblinding
+    runs = client.get(f"/api/v1/randomization/project/{pid}", headers=pi_h).json()
+    run_id = runs[0]["id"]
+    forbid = client.post(
+        f"/api/v1/randomization/{run_id}/unblind",
+        headers=obs_h,
+        json={"master_key_password": "demo-master-key", "reason": "Trying unauthorized unblind"},
+    )
+    assert forbid.status_code == 403
+
+    # PI unblinding with wrong password fails
+    wrong = client.post(
+        f"/api/v1/randomization/{run_id}/unblind",
+        headers=pi_h,
+        json={"master_key_password": "bad-password", "reason": "Wrong pw test"},
+    )
+    assert wrong.status_code == 403
+
+    # PI unblinding with valid password succeeds and logs audit event
+    ok_unblind = client.post(
+        f"/api/v1/randomization/{run_id}/unblind",
+        headers=pi_h,
+        json={"master_key_password": "demo-master-key", "reason": "Final analysis unblinding verification"},
+    )
+    assert ok_unblind.status_code == 200
+    assert len(ok_unblind.json()["allocations"]) == 24
+
+    # Exports return valid bytes
+    assert client.get(f"/api/v1/subjects/template/xlsx").status_code == 200
+    assert client.get(f"/api/v1/randomization/{run_id}/cage-cards/pdf", headers=pi_h).headers["content-type"] == "application/pdf"
+    assert client.get(f"/api/v1/behavior/project/{pid}/export/xlsx", headers=pi_h).status_code == 200
+    assert client.get(f"/api/v1/behavior/project/{pid}/export/csv?format=wide", headers=pi_h).status_code == 200
+    assert client.get(f"/api/v1/reports/project/{pid}/consolidated/pdf", headers=pi_h).headers["content-type"] == "application/pdf"
+
+    # Extract Dose Calculator: Simple dose-only formula (400 mg/kg * 0.200 kg = 80 mg)
+    qd = client.post(
+        "/api/v1/doses/quick-calculate?body_weight_g=200&prescribed_dose=400&dose_unit=mg/kg",
+        headers=pi_h,
+    )
+    assert qd.status_code == 200
+    assert qd.json()["mode"] == "dose_only"
+    assert qd.json()["drug_dose_mg"] == 80.0
+    assert qd.json()["body_weight_kg"] == 0.2
+
+    # Extract Dose Calculator: By Vehicle Volume (mL) and (mL/kg)
+    qv = client.post(
+        "/api/v1/doses/quick-calculate?body_weight_g=250&prescribed_dose=400&vehicle_volume_ml=2&max_volume_ml_per_kg=10",
+        headers=pi_h,
+    )
+    assert qv.status_code == 200
+    assert qv.json()["animal_doses"][0]["drug_dose_mg"] == 100.0
+    assert qv.json()["animal_doses"][0]["admin_volume_ml"] == 2.0
+    assert qv.json()["resulting_concentration_mg_per_ml"] == 50.0
+    assert qv.json()["safety_warning"] is False
+
+    qv_kg = client.post(
+        "/api/v1/doses/quick-calculate?body_weight_g=250&prescribed_dose=400&vehicle_volume_ml_per_kg=12&max_volume_ml_per_kg=10",
+        headers=pi_h,
+    )
+    assert qv_kg.status_code == 200
+    assert qv_kg.json()["animal_doses"][0]["admin_volume_ml"] == 3.0
+    assert qv_kg.json()["safety_warning"] is True
+
+    # Daily / Weekly body weights list & batch recording
+    w_list = client.get(f"/api/v1/subjects/project/{pid}/weights", headers=pi_h)
+    assert w_list.status_code == 200
+    assert len(w_list.json()) >= 24
+    first_sid = w_list.json()[0]["subject_id"]
+    wb = client.post(
+        f"/api/v1/subjects/project/{pid}/weights/batch",
+        headers=pi_h,
+        json={"recorded_date": "2026-12-29", "notes": "Batch test weigh-in", "entries": [{"subject_id": first_sid, "weight_g": 191.5}]},
+    )
+    assert wb.status_code == 200
+    assert wb.json()["saved"] == 1
+
+    # Dose plan exports (PDF & XLSX)
+    plans = client.get(f"/api/v1/doses/project/{pid}", headers=pi_h).json()
+    assert len(plans) >= 1
+    assert client.get(f"/api/v1/doses/plans/{plans[0]['id']}/export/pdf", headers=pi_h).status_code == 200
+    assert client.get(f"/api/v1/doses/plans/{plans[0]['id']}/export/xlsx", headers=pi_h).status_code == 200
+
+    # Behavioral session save + amend preserving original event
+    assays = client.get("/api/v1/behavior/assays", headers=obs_h).json()
+    sess = client.post(
+        "/api/v1/behavior/sessions",
+        headers=obs_h,
+        json={
+            "project_id": pid,
+            "assay_id": assays[0]["id"],
+            "duration_sec": 300,
+            "elapsed_sec": 120,
+            "events": [
+                {"event_key": "center_zone", "event_label": "Center Zone", "event_type": "state", "start_time_sec": 5.0, "end_time_sec": 25.0, "duration_sec": 20.0}
+            ],
+        },
+    )
+    assert sess.status_code == 201
+    sid = sess.json()["id"]
+    detail = client.get(f"/api/v1/behavior/sessions/{sid}", headers=pi_h).json()
+    ev_id = detail["events"][0]["id"]
+    amend = client.patch(
+        f"/api/v1/behavior/events/{ev_id}/amend",
+        headers=pi_h,
+        json={"end_time_sec": 28.0, "reason": "Verified frame boundary correction"},
+    )
+    assert amend.status_code == 200
+    detail2 = client.get(f"/api/v1/behavior/sessions/{sid}", headers=pi_h).json()
+    assert detail2["events"][0]["is_original"] is False
+    assert detail2["events"][0]["revision_count"] == 1
+
+
+def test_strict_per_user_data_isolation(client):
+    # Register two separate real researcher accounts
+    r1 = client.post(
+        "/api/v1/auth/register",
+        json={"email": "alice@lab.test", "full_name": "Alice Lab", "password": "password123", "role": "Researcher"},
+    )
+    r2 = client.post(
+        "/api/v1/auth/register",
+        json={"email": "bob@lab.test", "full_name": "Bob Lab", "password": "password123", "role": "Researcher"},
+    )
+    assert r1.status_code == 201 and r2.status_code == 201
+    alice_h = {"Authorization": f"Bearer {r1.json()['access_token']}"}
+    bob_h = {"Authorization": f"Bearer {r2.json()['access_token']}"}
+
+    # New real users start with completely empty isolated workspaces (no demo project leakage)
+    assert client.get("/api/v1/projects", headers=alice_h).json() == []
+    assert client.get("/api/v1/projects", headers=bob_h).json() == []
+
+    # Alice creates a private project + group dose plan with manual weights
+    ap = client.post(
+        "/api/v1/projects",
+        headers=alice_h,
+        json={
+            "title": "Alice Private Study",
+            "pi_name": "Dr. Alice",
+            "groups": [{"name": "Test Group", "code": "TST", "target_sample_size": 3}],
+        },
+    )
+    assert ap.status_code == 201
+    apid = ap.json()["id"]
+    agid = ap.json()["groups"][0]["id"]
+
+    dp = client.post(
+        "/api/v1/doses/plans",
+        headers=alice_h,
+        json={
+            "project_id": apid,
+            "group_id": agid,
+            "drug_name": "Extract A",
+            "prescribed_dose": 400,
+            "dose_unit": "mg/kg",
+            "manual_weights_g": [200, 210, 190],
+        },
+    )
+    assert dp.status_code == 201
+    assert dp.json()["summary"]["dose_only_mode"] is True
+    assert dp.json()["summary"]["active_animal_count"] == 3
+    assert dp.json()["summary"]["animal_doses"][0]["drug_dose_mg"] == 80.0
+
+    # Bob CANNOT see or access ANY of Alice's data
+    assert client.get("/api/v1/projects", headers=bob_h).json() == []
+    assert client.get(f"/api/v1/projects/{apid}", headers=bob_h).status_code == 404
+    assert client.get(f"/api/v1/subjects/project/{apid}", headers=bob_h).status_code == 404
+    assert client.get(f"/api/v1/subjects/project/{apid}/weights", headers=bob_h).status_code == 404
+    assert client.get(f"/api/v1/doses/project/{apid}", headers=bob_h).status_code == 404
+    assert client.get(f"/api/v1/randomization/project/{apid}", headers=bob_h).status_code == 404
+    assert client.get(f"/api/v1/behavior/project/{apid}/sessions", headers=bob_h).status_code == 404
+    assert client.get(f"/api/v1/audit?project_id={apid}", headers=bob_h).status_code == 404
+    assert client.delete(f"/api/v1/projects/{apid}", headers=bob_h).status_code == 404
+
+    # Bob's overview & audit trail only contain Bob's own activity
+    bob_ov = client.get("/api/v1/projects/dashboard/overview", headers=bob_h).json()
+    assert bob_ov["metrics"]["total_projects"] == 0
+    assert bob_ov["metrics"]["registered_animals"] == 0
+    bob_audit = client.get("/api/v1/audit", headers=bob_h).json()
+    assert all(a["user_name"] == "Bob Lab" for a in bob_audit)
+
+    # Alice CAN delete her own project even with Researcher role
+    assert client.delete(f"/api/v1/projects/{apid}", headers=alice_h).status_code == 204
+    assert client.get("/api/v1/projects", headers=alice_h).json() == []

@@ -1,0 +1,38 @@
+from __future__ import annotations
+
+import os
+import tempfile
+
+import pytest
+from fastapi.testclient import TestClient
+
+# Point tests to an isolated temporary SQLite DB before importing app modules
+_tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
+_tmp_db.close()
+os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db.name}"
+
+from app.database import Base, SessionLocal, engine
+from app.main import app
+from app.seed import seed_builtin_assays, seed_demo_users_and_project
+
+
+@pytest.fixture(scope="session", autouse=True)
+def setup_test_db():
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        seed_builtin_assays(db)
+        seed_demo_users_and_project(db)
+    finally:
+        db.close()
+    yield
+    engine.dispose()
+    try:
+        os.unlink(_tmp_db.name)
+    except OSError:
+        pass
+
+
+@pytest.fixture()
+def client():
+    return TestClient(app)

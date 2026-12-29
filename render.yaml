@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: prelab-toolkit
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: DATABASE_URL
+        value: sqlite:////tmp/prelab_toolkit.db
+      - key: SECRET_KEY
+        generateValue: true

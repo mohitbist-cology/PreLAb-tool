@@ -1,0 +1,25 @@
+# Python
+backend/.venv/
+**/__pycache__/
+**/*.pyc
+**/*.pyo
+**/.pytest_cache/
+**/*.db
+**/*.db-wal
+**/*.db-shm
+backend/.secret_key
+backend/static/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+*.log
+
+# Cloud Run local staging bundle
+cloudrun_bundle/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.env
+.env.*
