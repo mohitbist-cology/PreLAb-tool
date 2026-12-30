@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronRight,
   Download,
+  Pencil,
   Plus,
   Scale,
   Trash2,
@@ -23,8 +24,9 @@ export const GroupsAnimalsPage: React.FC = () => {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const fileRef = useRef<HTMLInputElement>(null);
 
-  // Add Group Modal
+  // Add / Edit Group Modal
   const [groupModalOpen, setGroupModalOpen] = useState(false);
+  const [editingGroupId, setEditingGroupId] = useState<number | null>(null);
   const [groupDraft, setGroupDraft] = useState({ name: '', code: '', target_sample_size: 6, description: '', color: '#0f766e' });
 
   // Add Animal Modal (auto-selects group!)
@@ -108,18 +110,46 @@ export const GroupsAnimalsPage: React.FC = () => {
     setAddOpen(true);
   };
 
-  const handleAddGroup = async (e: React.FormEvent) => {
+  const openAddGroup = () => {
+    setEditingGroupId(null);
+    setGroupDraft({ name: '', code: '', target_sample_size: 6, description: '', color: '#0f766e' });
+    setGroupModalOpen(true);
+  };
+
+  const openEditGroup = (g: any) => {
+    setEditingGroupId(g.id);
+    setGroupDraft({
+      name: g.name || '',
+      code: g.code || '',
+      target_sample_size: g.target_sample_size || 6,
+      description: g.description || '',
+      color: g.color || '#0f766e',
+    });
+    setGroupModalOpen(true);
+  };
+
+  const handleSaveGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeProject) return;
     try {
-      await apiFetch(`/projects/${activeProject.id}/groups`, {
-        method: 'POST',
-        body: JSON.stringify(groupDraft),
-      });
+      if (editingGroupId !== null) {
+        await apiFetch(`/projects/${activeProject.id}/groups/${editingGroupId}`, {
+          method: 'PUT',
+          body: JSON.stringify(groupDraft),
+        });
+        toast('Group details updated', 'success');
+      } else {
+        await apiFetch(`/projects/${activeProject.id}/groups`, {
+          method: 'POST',
+          body: JSON.stringify(groupDraft),
+        });
+        toast('Experimental group added', 'success');
+      }
       setGroupModalOpen(false);
+      setEditingGroupId(null);
       setGroupDraft({ name: '', code: '', target_sample_size: 6, description: '', color: '#0f766e' });
       await refreshProjects();
-      toast('Experimental group added', 'success');
+      await load();
     } catch (err: any) {
       toast(err.message, 'error');
     }
@@ -342,7 +372,7 @@ export const GroupsAnimalsPage: React.FC = () => {
               <Button variant="secondary" size="sm" onClick={() => openAddAnimalForGroup(null)}>
                 <Plus className="w-3.5 h-3.5" /> Add Animal
               </Button>
-              <Button size="sm" onClick={() => setGroupModalOpen(true)}>
+              <Button size="sm" onClick={openAddGroup}>
                 <Plus className="w-3.5 h-3.5" /> Add Group
               </Button>
             </>
@@ -371,7 +401,7 @@ export const GroupsAnimalsPage: React.FC = () => {
           icon={<Users className="w-5 h-5" />}
           title="No experimental groups yet"
           description="Click Add Group to create Vehicle Control, Disease Model, Test Extract, etc. Then add animals directly inside each group."
-          action={canEdit ? <Button onClick={() => setGroupModalOpen(true)}>+ Add First Group</Button> : undefined}
+          action={canEdit ? <Button onClick={openAddGroup}>+ Add First Group</Button> : undefined}
         />
       ) : (
         <div className="space-y-4">
@@ -411,10 +441,17 @@ export const GroupsAnimalsPage: React.FC = () => {
                   </button>
 
                   {canEdit && (
-                    <div className="flex items-center gap-2 shrink-0 pl-6 sm:pl-0">
+                    <div className="flex items-center gap-1.5 shrink-0 pl-6 sm:pl-0">
                       <Button size="sm" onClick={() => openAddAnimalForGroup(g.id, g.code)}>
                         <Plus className="w-3.5 h-3.5" /> Add Animal
                       </Button>
+                      <button
+                        onClick={() => openEditGroup(g)}
+                        className="p-1.5 rounded-lg text-slate-400 hover:text-teal-700 hover:bg-teal-50 dark:hover:bg-navy-800"
+                        title="Edit group details"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
                       <button
                         onClick={() => handleDeleteGroup(g.id, g.name)}
                         className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30"
@@ -450,9 +487,9 @@ export const GroupsAnimalsPage: React.FC = () => {
         </Card>
       )}
 
-      {/* Add Group Modal */}
-      <Modal open={groupModalOpen} onClose={() => setGroupModalOpen(false)} title="Add Experimental Group">
-        <form onSubmit={handleAddGroup} className="space-y-3">
+      {/* Add / Edit Group Modal */}
+      <Modal open={groupModalOpen} onClose={() => { setGroupModalOpen(false); setEditingGroupId(null); }} title={editingGroupId !== null ? 'Edit Group Details' : 'Add Experimental Group'}>
+        <form onSubmit={handleSaveGroup} className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <FieldLabel required>Group Name</FieldLabel>
@@ -488,8 +525,8 @@ export const GroupsAnimalsPage: React.FC = () => {
             <Input value={groupDraft.description} onChange={(e) => setGroupDraft({ ...groupDraft, description: e.target.value })} placeholder="e.g., 0.9% Normal Saline p.o." />
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" type="button" onClick={() => setGroupModalOpen(false)}>Cancel</Button>
-            <Button type="submit">Add Group</Button>
+            <Button variant="outline" type="button" onClick={() => { setGroupModalOpen(false); setEditingGroupId(null); }}>Cancel</Button>
+            <Button type="submit">{editingGroupId !== null ? 'Save Changes' : 'Add Group'}</Button>
           </div>
         </form>
       </Modal>

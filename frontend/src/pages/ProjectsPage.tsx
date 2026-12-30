@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FolderKanban, Plus, Trash2 } from 'lucide-react';
+import { FolderKanban, Pencil, Plus, Trash2 } from 'lucide-react';
 import { apiFetch } from '../api';
 import { useApp } from '../context/AppContext';
 import { Badge, Button, Card, EmptyState, FieldLabel, Input, Modal, Textarea } from '../components/ui';
@@ -10,6 +10,7 @@ export const ProjectsPage: React.FC = () => {
   const { projects, activeProject, setActiveProjectId, refreshProjects, user, toast } = useApp();
   const [openCreate, setOpenCreate] = useState(false);
   const [openGroupModal, setOpenGroupModal] = useState(false);
+  const [editingGroupId, setEditingGroupId] = useState<number | null>(null);
 
   const [form, setForm] = useState({
     title: '',
@@ -50,18 +51,27 @@ export const ProjectsPage: React.FC = () => {
     }
   };
 
-  const handleAddGroup = async (e: React.FormEvent) => {
+  const handleSaveGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeProject) return;
     try {
-      await apiFetch(`/projects/${activeProject.id}/groups`, {
-        method: 'POST',
-        body: JSON.stringify(groupDraft),
-      });
+      if (editingGroupId !== null) {
+        await apiFetch(`/projects/${activeProject.id}/groups/${editingGroupId}`, {
+          method: 'PUT',
+          body: JSON.stringify(groupDraft),
+        });
+        toast('Group details updated', 'success');
+      } else {
+        await apiFetch(`/projects/${activeProject.id}/groups`, {
+          method: 'POST',
+          body: JSON.stringify(groupDraft),
+        });
+        toast('Experimental group added', 'success');
+      }
       await refreshProjects();
       setOpenGroupModal(false);
+      setEditingGroupId(null);
       setGroupDraft({ name: '', code: '', target_sample_size: 6, description: '', color: '#0f766e' });
-      toast('Experimental group added', 'success');
     } catch (err: any) {
       toast(err.message, 'error');
     }
@@ -199,7 +209,7 @@ export const ProjectsPage: React.FC = () => {
                 subtitle="Shared across Subject Manager, Randomization, Dosing & Behavioral Arena"
                 actions={
                   canEdit ? (
-                    <Button size="sm" onClick={() => setOpenGroupModal(true)}>
+                    <Button size="sm" onClick={() => { setEditingGroupId(null); setGroupDraft({ name: '', code: '', target_sample_size: 6, description: '', color: '#0f766e' }); setOpenGroupModal(true); }}>
                       <Plus className="w-3.5 h-3.5" /> Add Group
                     </Button>
                   ) : null
@@ -231,8 +241,25 @@ export const ProjectsPage: React.FC = () => {
                           <td className="py-2.5 pr-3 tabular-nums font-medium">{g.target_sample_size}</td>
                           <td className="py-2.5 pr-3 text-slate-500">{user?.role === 'Observer' ? 'Hidden (blinded)' : g.description || '—'}</td>
                           {canEdit && (
-                            <td className="py-2.5 text-right">
-                              <button onClick={() => handleDeleteGroup(g.id)} className="text-slate-400 hover:text-red-600 p-1">
+                            <td className="py-2.5 text-right whitespace-nowrap space-x-1">
+                              <button
+                                onClick={() => {
+                                  setEditingGroupId(g.id);
+                                  setGroupDraft({
+                                    name: g.name || '',
+                                    code: g.code || '',
+                                    target_sample_size: g.target_sample_size || 6,
+                                    description: g.description || '',
+                                    color: g.color || '#0f766e',
+                                  });
+                                  setOpenGroupModal(true);
+                                }}
+                                className="text-slate-400 hover:text-teal-700 p-1"
+                                title="Edit group details"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button onClick={() => handleDeleteGroup(g.id)} className="text-slate-400 hover:text-red-600 p-1" title="Delete group">
                                 <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </td>
@@ -306,9 +333,9 @@ export const ProjectsPage: React.FC = () => {
         </form>
       </Modal>
 
-      {/* Add Group Modal */}
-      <Modal open={openGroupModal} onClose={() => setOpenGroupModal(false)} title="Add Experimental Group">
-        <form onSubmit={handleAddGroup} className="space-y-3">
+      {/* Add / Edit Group Modal */}
+      <Modal open={openGroupModal} onClose={() => { setOpenGroupModal(false); setEditingGroupId(null); }} title={editingGroupId !== null ? 'Edit Group Details' : 'Add Experimental Group'}>
+        <form onSubmit={handleSaveGroup} className="space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <div>
               <FieldLabel required>Group Name</FieldLabel>
@@ -344,8 +371,8 @@ export const ProjectsPage: React.FC = () => {
             <Input value={groupDraft.description} onChange={(e) => setGroupDraft({ ...groupDraft, description: e.target.value })} />
           </div>
           <div className="flex justify-end gap-2 pt-2">
-            <Button variant="outline" type="button" onClick={() => setOpenGroupModal(false)}>Cancel</Button>
-            <Button type="submit">Add Group</Button>
+            <Button variant="outline" type="button" onClick={() => { setOpenGroupModal(false); setEditingGroupId(null); }}>Cancel</Button>
+            <Button type="submit">{editingGroupId !== null ? 'Save Changes' : 'Add Group'}</Button>
           </div>
         </form>
       </Modal>

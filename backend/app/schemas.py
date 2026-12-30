@@ -57,6 +57,14 @@ class GroupCreate(BaseModel):
     color: str = "#0f766e"
 
 
+class GroupUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    code: str | None = Field(default=None, min_length=1, max_length=40)
+    description: str | None = None
+    target_sample_size: int | None = Field(default=None, ge=1, le=500)
+    color: str | None = None
+
+
 class GroupOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int

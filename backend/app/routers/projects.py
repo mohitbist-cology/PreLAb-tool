@@ -16,7 +16,7 @@ from app.models import (
     Subject,
     User,
 )
-from app.schemas import GroupCreate, GroupOut, ProjectCreate, ProjectOut, ProjectUpdate, TaskCreate, TaskOut
+from app.schemas import GroupCreate, GroupOut, GroupUpdate, ProjectCreate, ProjectOut, ProjectUpdate, TaskCreate, TaskOut
 from app.security import accessible_projects_query, get_current_user, get_owned_project_or_404, require_roles
 from app.seed import seed_demo_users_and_project
 
@@ -277,6 +277,43 @@ def add_group(
         project_id=project_id,
         user=current_user,
         details={"name": grp.name, "code": grp.code},
+    )
+    db.commit()
+    db.refresh(grp)
+    return GroupOut.model_validate(grp)
+
+
+@router.put("/{project_id}/groups/{group_id}", response_model=GroupOut)
+def update_group(
+    project_id: int,
+    group_id: int,
+    payload: GroupUpdate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("PI", "Researcher")),
+):
+    get_owned_project_or_404(db, project_id, current_user)
+    grp = (
+        db.query(ExperimentalGroup)
+        .filter(ExperimentalGroup.id == group_id, ExperimentalGroup.project_id == project_id)
+        .first()
+    )
+    if not grp:
+        raise HTTPException(status_code=404, detail="Experimental group not found.")
+    changes = payload.model_dump(exclude_unset=True)
+    if "name" in changes and changes["name"] is not None:
+        changes["name"] = changes["name"].strip()
+    if "code" in changes and changes["code"] is not None:
+        changes["code"] = changes["code"].strip().upper()
+    for k, v in changes.items():
+        setattr(grp, k, v)
+    record_audit(
+        db,
+        action="GROUP_UPDATED",
+        entity_type="ExperimentalGroup",
+        entity_id=grp.id,
+        project_id=project_id,
+        user=current_user,
+        details={"name": grp.name, "code": grp.code, "updated_fields": list(changes.keys())},
     )
     db.commit()
     db.refresh(grp)
