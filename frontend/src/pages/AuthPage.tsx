@@ -1,29 +1,68 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Activity, ShieldCheck } from 'lucide-react';
+import { apiFetch } from '../api';
 import { useApp } from '../context/AppContext';
 import { Button, FieldLabel, Input, Select } from '../components/ui';
 
 export const AuthPage: React.FC = () => {
-  const { login, register } = useApp();
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const { login, register, toast } = useApp();
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');
   const [email, setEmail] = useState('pi@prelab.demo');
   const [password, setPassword] = useState('prelab123');
   const [fullName, setFullName] = useState('');
   const [role, setRole] = useState<'PI' | 'Researcher' | 'Observer'>('Researcher');
   const [institution, setInstitution] = useState('');
   const [department, setDepartment] = useState('');
+  const [otp, setOtp] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
+  const [smtpReady, setSmtpReady] = useState<boolean | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    apiFetch<{ email_configured: boolean }>('/auth/password-reset/status')
+      .then((d) => setSmtpReady(d.email_configured))
+      .catch(() => setSmtpReady(null));
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfoMsg(null);
     setBusy(true);
     try {
       if (mode === 'login') {
         await login(email, password);
-      } else {
+      } else if (mode === 'register') {
         await register({ email, full_name: fullName, password, role, institution, department });
+      } else if (mode === 'forgot') {
+        const res = await apiFetch<{ message: string }>('/auth/forgot-password', {
+          method: 'POST',
+          body: JSON.stringify({ email }),
+        });
+        setInfoMsg(res.message);
+        setOtp('');
+        setMode('reset');
+        toast('Check your email for the 6-digit OTP', 'success');
+      } else if (mode === 'reset') {
+        if (newPassword !== confirmPassword) {
+          setError('Passwords do not match.');
+          setBusy(false);
+          return;
+        }
+        const res = await apiFetch<{ message: string }>('/auth/reset-password', {
+          method: 'POST',
+          body: JSON.stringify({ email, otp, new_password: newPassword }),
+        });
+        setMode('login');
+        setPassword('');
+        setOtp('');
+        setNewPassword('');
+        setConfirmPassword('');
+        setInfoMsg(res.message);
+        toast('Password reset successfully!', 'success');
       }
     } catch (err: any) {
       setError(err.message || 'Authentication failed.');
@@ -100,13 +139,35 @@ export const AuthPage: React.FC = () => {
           </div>
 
           <h2 className="text-xl font-bold text-navy-900 dark:text-white">
-            {mode === 'login' ? 'Sign in to workspace' : 'Create researcher account'}
+            {mode === 'login'
+              ? 'Sign in to workspace'
+              : mode === 'register'
+              ? 'Create researcher account'
+              : mode === 'forgot'
+              ? 'Forgot Password'
+              : 'Enter OTP & New Password'}
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             {mode === 'login'
               ? 'Access projects, calculations, animal records, and behavioral logs.'
-              : 'Select your role to enforce blinding and unblinding permissions.'}
+              : mode === 'register'
+              ? 'Select your role to enforce blinding and unblinding permissions.'
+              : mode === 'forgot'
+              ? 'Enter your registered email address to receive a 6-digit reset OTP.'
+              : 'Enter the 6-digit OTP sent to your email and choose a new password.'}
           </p>
+
+          {(mode === 'forgot' || mode === 'reset') && smtpReady === false && (
+            <div className="mt-4 p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs dark:bg-amber-950/40 dark:border-amber-700 dark:text-amber-200">
+              Email OTP is not enabled on the server yet. Add <code>SMTP_USER</code> and <code>SMTP_PASSWORD</code> (Gmail App Password) in Render → Environment Variables.
+            </div>
+          )}
+
+          {infoMsg && (
+            <div className="mt-4 p-3 rounded-lg bg-teal-50 border border-teal-200 text-teal-800 text-xs font-medium dark:bg-teal-900/30 dark:border-teal-700 dark:text-teal-200">
+              {infoMsg}
+            </div>
+          )}
 
           {error && (
             <div className="mt-4 p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-xs font-medium dark:bg-red-900/30 dark:border-red-700 dark:text-red-300">
@@ -144,27 +205,91 @@ export const AuthPage: React.FC = () => {
 
             <div>
               <FieldLabel required>Email Address</FieldLabel>
-              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-            </div>
-            <div>
-              <FieldLabel required>Password</FieldLabel>
-              <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} />
+              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required readOnly={mode === 'reset'} />
             </div>
 
+            {(mode === 'login' || mode === 'register') && (
+              <div>
+                <div className="flex items-center justify-between">
+                  <FieldLabel required>Password</FieldLabel>
+                  {mode === 'login' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('forgot');
+                        setError(null);
+                        setInfoMsg(null);
+                      }}
+                      className="text-[11px] font-medium text-teal-700 hover:underline dark:text-teal-400 mb-1"
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
+                <Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={6} />
+              </div>
+            )}
+
+            {mode === 'reset' && (
+              <>
+                <div>
+                  <FieldLabel required>6-Digit OTP (from email)</FieldLabel>
+                  <Input
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={otp}
+                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    placeholder="123456"
+                    className="font-mono tracking-[0.35em] text-center text-base"
+                    required
+                  />
+                </div>
+                <div>
+                  <FieldLabel required>New Password</FieldLabel>
+                  <Input type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)} required minLength={6} />
+                </div>
+                <div>
+                  <FieldLabel required>Confirm New Password</FieldLabel>
+                  <Input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required minLength={6} />
+                </div>
+              </>
+            )}
+
             <Button type="submit" className="w-full py-2.5" disabled={busy}>
-              {busy ? 'Authenticating…' : mode === 'login' ? 'Sign In' : 'Create Account'}
+              {busy
+                ? 'Please wait…'
+                : mode === 'login'
+                ? 'Sign In'
+                : mode === 'register'
+                ? 'Create Account'
+                : mode === 'forgot'
+                ? 'Send 6-Digit OTP'
+                : 'Reset Password'}
             </Button>
           </form>
 
-          <div className="mt-4 text-center">
+          <div className="mt-4 flex items-center justify-center gap-4 text-center">
+            {mode === 'reset' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('forgot');
+                  setError(null);
+                }}
+                className="text-xs text-slate-500 hover:underline dark:text-slate-400 font-medium"
+              >
+                Resend OTP
+              </button>
+            )}
             <button
               onClick={() => {
                 setMode(mode === 'login' ? 'register' : 'login');
                 setError(null);
+                setInfoMsg(null);
               }}
               className="text-xs text-teal-700 hover:underline dark:text-teal-400 font-medium"
             >
-              {mode === 'login' ? 'Need an account? Register here' : 'Already have an account? Sign in'}
+              {mode === 'login' ? 'Need an account? Register here' : 'Back to Sign in'}
             </button>
           </div>
 

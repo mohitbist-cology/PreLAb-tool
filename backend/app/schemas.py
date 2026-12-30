@@ -38,6 +38,16 @@ class AuthResponse(BaseModel):
     user: UserOut
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(..., min_length=4, max_length=255)
+
+
+class ResetPasswordRequest(BaseModel):
+    email: str = Field(..., min_length=4, max_length=255)
+    otp: str = Field(..., min_length=6, max_length=6)
+    new_password: str = Field(..., min_length=6, max_length=128)
+
+
 # --- Projects & Groups ---
 class GroupCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=120)

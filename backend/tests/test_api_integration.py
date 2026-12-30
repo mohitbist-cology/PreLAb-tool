@@ -252,3 +252,59 @@ def test_sex_id_endpoints(client):
     assert applied.status_code == 200
     assert applied.json()["sex"] == "Male"
     assert applied.json()["agd_index"] is not None
+
+
+def test_forgot_and_reset_password_otp(client, monkeypatch):
+    from app.routers import auth as auth_router
+
+    # Register fresh user
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={"email": "resetme@lab.test", "full_name": "Reset User", "password": "oldpassword1", "role": "Researcher"},
+    )
+    assert reg.status_code == 201
+
+    # Mock SMTP configured & capture sent OTP
+    captured: dict[str, str] = {}
+
+    def fake_send(*, to_email, full_name, otp_code, expiry_minutes=10):
+        captured["to"] = to_email
+        captured["otp"] = otp_code
+
+    monkeypatch.setattr(auth_router, "is_smtp_configured", lambda: True)
+    monkeypatch.setattr(auth_router, "send_otp_email", fake_send)
+
+    # Request OTP
+    r_req = client.post("/api/v1/auth/forgot-password", json={"email": "resetme@lab.test"})
+    assert r_req.status_code == 200
+    assert len(captured["otp"]) == 6
+    assert captured["otp"] not in r_req.text  # Never leak OTP in API response!
+
+    # Unknown email returns same generic 200 message (anti-enumeration)
+    r_unk = client.post("/api/v1/auth/forgot-password", json={"email": "nobody@lab.test"})
+    assert r_unk.status_code == 200
+
+    # Wrong OTP rejected
+    r_bad = client.post(
+        "/api/v1/auth/reset-password",
+        json={"email": "resetme@lab.test", "otp": "000000" if captured["otp"] != "000000" else "111111", "new_password": "newpassword2"},
+    )
+    assert r_bad.status_code == 400
+
+    # Correct OTP succeeds
+    r_ok = client.post(
+        "/api/v1/auth/reset-password",
+        json={"email": "resetme@lab.test", "otp": captured["otp"], "new_password": "newpassword2"},
+    )
+    assert r_ok.status_code == 200
+
+    # Reusing OTP fails
+    r_reuse = client.post(
+        "/api/v1/auth/reset-password",
+        json={"email": "resetme@lab.test", "otp": captured["otp"], "new_password": "newpassword3"},
+    )
+    assert r_reuse.status_code == 400
+
+    # Old password fails, new password succeeds
+    assert client.post("/api/v1/auth/login", json={"email": "resetme@lab.test", "password": "oldpassword1"}).status_code == 401
+    assert client.post("/api/v1/auth/login", json={"email": "resetme@lab.test", "password": "newpassword2"}).status_code == 200
