@@ -360,6 +360,13 @@ export const GroupsAnimalsPage: React.FC = () => {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => apiDownload(`/reports/project/${activeProject.id}/subjects/xlsx`, `groups_animals_${activeProject.id}.xlsx`).catch((e) => toast(e.message, 'error'))}
+          >
+            <Download className="w-3.5 h-3.5" /> Export Excel
+          </Button>
           <Button variant="outline" size="sm" onClick={() => apiDownload('/subjects/template/xlsx', 'prelab_animals_template.xlsx')}>
             <Download className="w-3.5 h-3.5" /> Excel Template
           </Button>

@@ -16,7 +16,7 @@ from app.models import (
 from app.schemas import RandomizationRunRequest, UnblindRequest
 from app.security import decrypt_master_key, encrypt_master_key, get_current_user, get_owned_project_or_404, require_roles
 from app.services.randomization import run_randomization
-from app.services.reports import build_cage_cards_pdf, make_csv_bytes
+from app.services.reports import build_cage_cards_pdf, build_generic_xlsx, make_csv_bytes
 
 router = APIRouter(prefix="/randomization", tags=["Randomization & Blinding"])
 
@@ -366,4 +366,53 @@ def download_blinded_csv(
         content=make_csv_bytes(headers, rows),
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="blinded_allocation_run_{run_id}.csv"'},
+    )
+
+
+@router.get("/{run_id}/export/xlsx")
+def download_blinded_xlsx(
+    run_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    run = db.query(RandomizationRun).filter(RandomizationRun.id == run_id).first()
+    if not run:
+        raise HTTPException(status_code=404, detail="Randomization run not found.")
+    get_owned_project_or_404(db, run.project_id, current_user)
+    allocs = (
+        db.query(RandomizationAllocation)
+        .filter(RandomizationAllocation.run_id == run.id)
+        .order_by(RandomizationAllocation.blinded_animal_code.asc())
+        .all()
+    )
+    alloc_rows = [
+        [
+            a.blinded_animal_code,
+            a.blinded_group_code,
+            a.subject.animal_id if a.subject else "",
+            a.subject.cage_number if a.subject else "",
+            a.subject.sex if a.subject else "",
+            a.subject.baseline_weight_g if a.subject else "",
+            a.stratum_label or "",
+        ]
+        for a in allocs
+    ]
+    bal_rows = []
+    for g in (run.balance_metrics_json or {}).get("groups", []):
+        bal_rows.append([
+            g.get("blinded_group_code") if current_user.role == "Observer" else g.get("group_name"),
+            g.get("n"),
+            g.get("mean_weight_g"),
+            g.get("sd_weight_g"),
+            g.get("min_weight_g"),
+            g.get("max_weight_g"),
+        ])
+    data = build_generic_xlsx([
+        ("Blinded_Allocation", ["Blinded Animal Code", "Blinded Group Code", "Animal ID", "Cage", "Sex", "Baseline Wt (g)", "Stratum"], alloc_rows),
+        ("Group_Balance", ["Group", "n", "Mean Wt (g)", "SD (g)", "Min (g)", "Max (g)"], bal_rows),
+    ])
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="randomization_run_{run_id}.xlsx"'},
     )

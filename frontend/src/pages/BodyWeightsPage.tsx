@@ -194,6 +194,13 @@ export const BodyWeightsPage: React.FC = () => {
           <Button
             variant="outline"
             size="sm"
+            onClick={() => apiDownload(`/reports/project/${activeProject.id}/weights/xlsx`, `body_weights_${activeProject.id}.xlsx`).catch((e) => toast(e.message, 'error'))}
+          >
+            <Download className="w-3.5 h-3.5" /> Export Excel
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
             onClick={() => apiDownload(`/reports/project/${activeProject.id}/subjects/csv`, `body_weights_${activeProject.id}.csv`)}
           >
             <Download className="w-3.5 h-3.5" /> Export CSV

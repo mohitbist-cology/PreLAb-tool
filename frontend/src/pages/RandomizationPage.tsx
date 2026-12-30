@@ -175,6 +175,9 @@ export const RandomizationPage: React.FC = () => {
             </div>
             {activeRun && (
               <div className="flex flex-wrap items-center gap-2">
+                <Button variant="outline" size="sm" onClick={() => apiDownload(`/randomization/${activeRun.id}/export/xlsx`, `randomization_run_${activeRun.id}.xlsx`).catch((e) => toast(e.message, 'error'))}>
+                  <Download className="w-3.5 h-3.5" /> Export Excel
+                </Button>
                 <Button variant="outline" size="sm" onClick={() => apiDownload(`/randomization/${activeRun.id}/cage-cards/pdf`, `cage_cards_${activeRun.id}.pdf`)}>
                   <Printer className="w-3.5 h-3.5" /> Cage Cards PDF
                 </Button>

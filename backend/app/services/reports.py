@@ -536,3 +536,24 @@ def build_consolidated_study_pdf(
     )
     doc.build(elements)
     return buf.getvalue()
+
+
+def _make_xlsx_bytes(sheets: list[tuple[str, list[str], list[list[Any]]]]) -> bytes:
+    """Generic clean styled multi-sheet Excel builder."""
+    wb = Workbook()
+    for idx, (raw_title, headers, rows) in enumerate(sheets):
+        title = raw_title[:31].replace("/", "-").replace("\\", "-").replace("*", "").replace("?", "")
+        ws = wb.active if idx == 0 else wb.create_sheet(title=title)
+        ws.title = title
+        ws.append(headers)
+        _style_excel_header(ws, 1, len(headers))
+        for r in rows:
+            ws.append([("" if v is None else v) for v in r])
+        _autosize_columns(ws)
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def build_generic_xlsx(sheets: list[tuple[str, list[str], list[list[Any]]]]) -> bytes:
+    return _make_xlsx_bytes(sheets)

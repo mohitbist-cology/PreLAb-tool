@@ -4,6 +4,7 @@ import {
   ArrowRight,
   CheckCircle2,
   Circle,
+  Download,
   FlaskConical,
   FolderKanban,
   Shuffle,
@@ -11,7 +12,7 @@ import {
   Users,
 } from 'lucide-react';
 import { Bar, BarChart, CartesianGrid, Cell, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import { apiFetch } from '../api';
+import { apiDownload, apiFetch } from '../api';
 import { useApp } from '../context/AppContext';
 import { DashboardOverview } from '../types';
 import { Badge, Button, Card, MetricCard } from '../components/ui';
@@ -59,7 +60,16 @@ export const OverviewPage: React.FC = () => {
             From Experimental Planning to Data Collection — unified study status across all modules.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {activeProject && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => apiDownload(`/reports/project/${activeProject.id}/consolidated/xlsx`, `prelab_full_study_${activeProject.id}.xlsx`).catch((e) => toast(e.message, 'error'))}
+            >
+              <Download className="w-3.5 h-3.5" /> Export Full Excel
+            </Button>
+          )}
           <Button variant="outline" size="sm" onClick={() => setRoute('dosing')}>
             <FlaskConical className="w-3.5 h-3.5" /> Extract Dose Calc
           </Button>

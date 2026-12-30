@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { FolderKanban, Pencil, Plus, Trash2 } from 'lucide-react';
-import { apiFetch } from '../api';
+import { Download, FolderKanban, Pencil, Plus, Trash2 } from 'lucide-react';
+import { apiDownload, apiFetch } from '../api';
 import { useApp } from '../context/AppContext';
 import { Badge, Button, Card, EmptyState, FieldLabel, Input, Modal, Textarea } from '../components/ui';
 
@@ -111,11 +111,22 @@ export const ProjectsPage: React.FC = () => {
             Centralized study workspace linking animals, body weights, randomization, dosing, and behavioral assays.
           </p>
         </div>
-        {canEdit && (
-          <Button onClick={() => setOpenCreate(true)}>
-            <Plus className="w-4 h-4" /> New Research Project
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {activeProject && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => apiDownload(`/reports/project/${activeProject.id}/projects/xlsx`, `project_${activeProject.id}_groups.xlsx`).catch((e) => toast(e.message, 'error'))}
+            >
+              <Download className="w-3.5 h-3.5" /> Export Excel
+            </Button>
+          )}
+          {canEdit && (
+            <Button onClick={() => setOpenCreate(true)}>
+              <Plus className="w-4 h-4" /> New Research Project
+            </Button>
+          )}
+        </div>
       </div>
 
       {projects.length === 0 ? (

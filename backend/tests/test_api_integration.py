@@ -308,3 +308,52 @@ def test_forgot_and_reset_password_otp(client, monkeypatch):
     # Old password fails, new password succeeds
     assert client.post("/api/v1/auth/login", json={"email": "resetme@lab.test", "password": "oldpassword1"}).status_code == 401
     assert client.post("/api/v1/auth/login", json={"email": "resetme@lab.test", "password": "newpassword2"}).status_code == 200
+
+
+def test_tab_excel_exports_and_isolation(client):
+    xlsx_mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    pi_h = _login(client, "pi@prelab.demo")
+    obs_h = _login(client, "observer@prelab.demo")
+
+    # Isolated real user to verify 404 ownership checks on Excel exports
+    r_other = client.post(
+        "/api/v1/auth/register",
+        json={"email": "otherxlsx@lab.test", "full_name": "Other User", "password": "password123", "role": "Researcher"},
+    )
+    assert r_other.status_code == 201
+    other_h = {"Authorization": f"Bearer {r_other.json()['access_token']}"}
+
+    projects = client.get("/api/v1/projects", headers=pi_h).json()
+    pid = projects[0]["id"]
+    runs = client.get(f"/api/v1/randomization/project/{pid}", headers=pi_h).json()
+    run_id = runs[0]["id"]
+
+    tab_urls = [
+        f"/api/v1/reports/project/{pid}/projects/xlsx",
+        f"/api/v1/reports/project/{pid}/subjects/xlsx",
+        f"/api/v1/reports/project/{pid}/weights/xlsx",
+        f"/api/v1/reports/project/{pid}/doses/xlsx",
+        f"/api/v1/reports/project/{pid}/consolidated/xlsx",
+        f"/api/v1/randomization/{run_id}/export/xlsx",
+        f"/api/v1/behavior/project/{pid}/export/xlsx",
+        f"/api/v1/reports/audit/xlsx?project_id={pid}",
+    ]
+    for url in tab_urls:
+        resp = client.get(url, headers=pi_h)
+        assert resp.status_code == 200, f"{url} returned {resp.status_code}: {resp.text}"
+        assert xlsx_mime in resp.headers.get("content-type", ""), f"Bad content-type for {url}"
+        assert resp.content[:2] == b"PK", f"Not a valid xlsx zip for {url}"
+        # Another user cannot export PI's project Excel files
+        assert client.get(url, headers=other_h).status_code == 404, f"Isolation failed for {url}"
+
+    # Observer can download non-admin Excel tabs (blinded), forbidden on audit trail
+    for url in (
+        f"/api/v1/reports/project/{pid}/projects/xlsx",
+        f"/api/v1/reports/project/{pid}/subjects/xlsx",
+        f"/api/v1/reports/project/{pid}/weights/xlsx",
+        f"/api/v1/reports/project/{pid}/consolidated/xlsx",
+        f"/api/v1/randomization/{run_id}/export/xlsx",
+    ):
+        resp_obs = client.get(url, headers=obs_h)
+        assert resp_obs.status_code == 200, f"Observer blocked on {url}"
+    assert client.get(f"/api/v1/reports/audit/xlsx?project_id={pid}", headers=obs_h).status_code == 403

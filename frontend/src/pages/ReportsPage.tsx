@@ -24,11 +24,46 @@ export const ReportsPage: React.FC = () => {
 
   const items = [
     {
+      title: 'Full Study Excel Workbook (All Tabs)',
+      desc: 'Single .xlsx file with sheets for Project Details, Groups, Animals, Body Weights, Dose Plans, and Behavioral Sessions.',
+      icon: <FileSpreadsheet className="w-5 h-5 text-teal-700" />,
+      action: () => download(`/reports/project/${activeProject.id}/consolidated/xlsx`, `prelab_full_study_${activeProject.id}.xlsx`),
+      label: 'Download All Tabs (.xlsx)',
+    },
+    {
       title: 'Consolidated Study Report (PDF)',
       desc: 'Project overview, groups, enrollment summary, module counts, version stamp, and ALCOA+ integrity statement.',
       icon: <FileText className="w-5 h-5 text-teal-700" />,
       action: () => download(`/reports/project/${activeProject.id}/consolidated/pdf`, `study_report_${activeProject.id}.pdf`),
       label: 'Download PDF',
+    },
+    {
+      title: 'Project & Groups (Excel)',
+      desc: 'Styled Excel export of study metadata, IAEC reference, experimental groups, targets, and enrolled animal counts.',
+      icon: <FileSpreadsheet className="w-5 h-5 text-navy-700" />,
+      action: () => download(`/reports/project/${activeProject.id}/projects/xlsx`, `project_${activeProject.id}_groups.xlsx`),
+      label: 'Download XLSX',
+    },
+    {
+      title: 'Groups & Animals (Excel)',
+      desc: 'Multi-sheet Excel workbook with all animal profiles (masked for Observers) and logged clinical observations.',
+      icon: <FileSpreadsheet className="w-5 h-5 text-teal-700" />,
+      action: () => download(`/reports/project/${activeProject.id}/subjects/xlsx`, `groups_animals_${activeProject.id}.xlsx`),
+      label: 'Download XLSX',
+    },
+    {
+      title: 'Daily / Weekly Body Weights (Excel)',
+      desc: 'Excel workbook containing both the matrix table (by date, % change) and the full chronological weigh-in log.',
+      icon: <FileSpreadsheet className="w-5 h-5 text-navy-700" />,
+      action: () => download(`/reports/project/${activeProject.id}/weights/xlsx`, `body_weights_${activeProject.id}.xlsx`),
+      label: 'Download XLSX',
+    },
+    {
+      title: 'All Dose Plans & Animal Doses (Excel)',
+      desc: 'Combined workbook of every group dose plan summary plus individual animal doses and safety ceiling status.',
+      icon: <FileSpreadsheet className="w-5 h-5 text-teal-700" />,
+      action: () => download(`/reports/project/${activeProject.id}/doses/xlsx`, `dose_plans_${activeProject.id}.xlsx`),
+      label: 'Download XLSX',
     },
     {
       title: 'Animals & Body Weights Dataset (CSV)',
@@ -61,9 +96,16 @@ export const ReportsPage: React.FC = () => {
     ...(canAdmin
       ? [
           {
+            title: 'Immutable Audit Trail Report (Excel)',
+            desc: 'Styled Excel export of timestamped creations, weight updates, dosing alerts, randomization runs, and unblinding events.',
+            icon: <ShieldCheck className="w-5 h-5 text-teal-700" />,
+            action: () => download(`/reports/audit/xlsx?project_id=${activeProject.id}`, 'audit_trail.xlsx'),
+            label: 'Export Audit XLSX',
+          },
+          {
             title: 'Immutable Audit Trail Report (CSV)',
             desc: 'Complete timestamped log of creations, weight updates, dosing alerts, randomization runs, and unblinding events.',
-            icon: <ShieldCheck className="w-5 h-5 text-teal-700" />,
+            icon: <ShieldCheck className="w-5 h-5 text-slate-600" />,
             action: () => download(`/reports/audit/csv?project_id=${activeProject.id}`, 'audit_trail.csv'),
             label: 'Export Audit CSV',
           },

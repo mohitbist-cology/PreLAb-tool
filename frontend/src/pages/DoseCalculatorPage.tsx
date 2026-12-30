@@ -210,11 +210,22 @@ export const DoseCalculatorPage: React.FC = () => {
             Calculate extract/drug required, vehicle volume needed to dissolve it, resulting concentration, safety ceiling checks, and C₁V₁ = C₂V₂ dilutions.
           </p>
         </div>
-        {canEdit && activeProject && (
-          <Button onClick={() => setOpenCreate(true)}>
-            <Plus className="w-4 h-4" /> New Group Dose Plan
-          </Button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {activeProject && plans.length > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => apiDownload(`/reports/project/${activeProject.id}/doses/xlsx`, `dose_plans_${activeProject.id}.xlsx`).catch((e) => toast(e.message, 'error'))}
+            >
+              <Download className="w-3.5 h-3.5" /> Export All Plans (Excel)
+            </Button>
+          )}
+          {canEdit && activeProject && (
+            <Button onClick={() => setOpenCreate(true)}>
+              <Plus className="w-4 h-4" /> New Group Dose Plan
+            </Button>
+          )}
+        </div>
       </div>
 
       {/* Quick Calculator & Dilution Side-by-Side */}

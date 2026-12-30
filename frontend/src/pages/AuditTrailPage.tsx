@@ -46,9 +46,14 @@ export const AuditTrailPage: React.FC = () => {
             <RefreshCw className="w-3.5 h-3.5" /> Refresh
           </Button>
           {(user?.role === 'PI' || user?.role === 'Researcher') && (
-            <Button variant="outline" size="sm" onClick={() => apiDownload(`/reports/audit/csv${activeProject ? `?project_id=${activeProject.id}` : ''}`, 'audit_trail.csv')}>
-              <Download className="w-3.5 h-3.5" /> CSV
-            </Button>
+            <>
+              <Button variant="outline" size="sm" onClick={() => apiDownload(`/reports/audit/xlsx${activeProject ? `?project_id=${activeProject.id}` : ''}`, 'audit_trail.xlsx').catch((e) => toast(e.message, 'error'))}>
+                <Download className="w-3.5 h-3.5" /> Excel
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => apiDownload(`/reports/audit/csv${activeProject ? `?project_id=${activeProject.id}` : ''}`, 'audit_trail.csv')}>
+                <Download className="w-3.5 h-3.5" /> CSV
+              </Button>
+            </>
           )}
         </div>
       </div>
