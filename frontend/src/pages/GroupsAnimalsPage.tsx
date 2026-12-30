@@ -365,9 +365,6 @@ export const GroupsAnimalsPage: React.FC = () => {
           >
             <Download className="w-3.5 h-3.5" /> Export Excel
           </Button>
-          <Button variant="outline" size="sm" onClick={() => apiDownload('/subjects/template/xlsx', 'prelab_animals_template.xlsx')}>
-            <Download className="w-3.5 h-3.5" /> Excel Template
-          </Button>
           {canEdit && (
             <>
               <input ref={fileRef} type="file" accept=".csv,.xlsx" onChange={handleImport} className="hidden" />
