@@ -17,7 +17,7 @@ from app.security import get_current_user, get_owned_project_or_404, require_rol
 
 router = APIRouter(prefix="/sex-id", tags=["Rodent Sex Identifier"])
 
-GEMINI_MODEL = os.getenv("GEMINI_VISION_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL = os.getenv("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
 
 
 class SexAnalyzeRequest(BaseModel):
@@ -103,20 +103,40 @@ def analyze_rodent_sex(
         },
     }).encode("utf-8")
 
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent?key={api_key}"
-    req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+    models_to_try = [GEMINI_MODEL]
+    for fallback in ("gemini-3.5-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash"):
+        if fallback not in models_to_try:
+            models_to_try.append(fallback)
 
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            resp_data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        err_body = exc.read().decode("utf-8", errors="replace")[:300]
+    resp_data = None
+    used_model = GEMINI_MODEL
+    last_err = None
+    for candidate_model in models_to_try:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{candidate_model}:generateContent?key={api_key}"
+        req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                resp_data = json.loads(resp.read().decode("utf-8"))
+                used_model = candidate_model
+                break
+        except urllib.error.HTTPError as exc:
+            err_body = exc.read().decode("utf-8", errors="replace")[:350]
+            last_err = f"HTTP {exc.code} ({candidate_model}): {err_body}"
+            # Retry next fallback model only on 404 (model unavailable / retired)
+            if exc.code == 404:
+                continue
+            raise HTTPException(
+                status_code=502,
+                detail=f"Vision API returned HTTP {exc.code}. Verify GEMINI_API_KEY and quota. ({err_body})",
+            ) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"Failed to contact Vision API: {exc}") from exc
+
+    if resp_data is None:
         raise HTTPException(
             status_code=502,
-            detail=f"Vision API returned HTTP {exc.code}. Verify GEMINI_API_KEY and quota. ({err_body})",
-        ) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Failed to contact Vision API: {exc}") from exc
+            detail=f"No available Gemini Vision model responded. Last error: {last_err}",
+        )
 
     try:
         text = resp_data["candidates"][0]["content"]["parts"][0]["text"]
@@ -140,7 +160,7 @@ def analyze_rodent_sex(
             "Assisted screening output only — NOT a validated diagnostic device. "
             "Always confirm animal sex visually / via anogenital distance (AGD) before saving to study records."
         ),
-        "model": GEMINI_MODEL,
+        "model": used_model,
     }
 
 

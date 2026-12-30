@@ -12,7 +12,7 @@ import {
 import { apiFetch } from '../api';
 import { useApp } from '../context/AppContext';
 import { Subject } from '../types';
-import { Badge, Button, Card, FieldLabel, Input, Select } from '../components/ui';
+import { Badge, Button, Card, FieldLabel, Input, Modal, Select } from '../components/ui';
 
 interface Pt {
   x: number; // normalized 0..1 relative to image container
@@ -61,6 +61,7 @@ export const SexIdentifierPage: React.FC = () => {
   const [analyzing, setAnalyzing] = useState(false);
   const [aiResult, setAiResult] = useState<any | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [resultModalOpen, setResultModalOpen] = useState(false);
 
   // Save to subject state
   const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -207,11 +208,14 @@ export const SexIdentifierPage: React.FC = () => {
         }),
       });
       setAiResult(res);
+      setResultModalOpen(true);
       if (res.predicted_sex === 'Male' || res.predicted_sex === 'Female') {
         setConfirmedSex(res.predicted_sex);
       }
+      toast(`AI Result: ${res.predicted_sex} (${res.confidence} confidence)`, 'success');
     } catch (err: any) {
       setAiError(err.message);
+      toast(err.message || 'AI analysis failed', 'error');
     } finally {
       setAnalyzing(false);
     }
@@ -530,6 +534,72 @@ export const SexIdentifierPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Clear Pop-up Modal displaying AI Sex Identification Result */}
+      <Modal
+        open={resultModalOpen && Boolean(aiResult)}
+        onClose={() => setResultModalOpen(false)}
+        title="AI Sex Identification Result"
+        size="md"
+      >
+        {aiResult && (
+          <div className="space-y-4">
+            <div
+              className={`rounded-xl p-5 text-center border-2 ${
+                aiResult.predicted_sex === 'Male'
+                  ? 'bg-blue-50 border-blue-300 dark:bg-blue-950/40 dark:border-blue-700'
+                  : aiResult.predicted_sex === 'Female'
+                  ? 'bg-pink-50 border-pink-300 dark:bg-pink-950/40 dark:border-pink-700'
+                  : 'bg-amber-50 border-amber-300 dark:bg-amber-950/40 dark:border-amber-700'
+              }`}
+            >
+              <div className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                Suggested Sex ({species} • {ageStage})
+              </div>
+              <div className="text-4xl font-extrabold text-navy-900 dark:text-white mt-1">
+                {aiResult.predicted_sex}
+              </div>
+              <div className="mt-2">
+                <Badge tone={aiResult.confidence === 'High' ? 'green' : aiResult.confidence === 'Medium' ? 'teal' : 'amber'}>
+                  {aiResult.confidence} Confidence
+                </Badge>
+              </div>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <p className="text-slate-700 dark:text-slate-200 leading-relaxed">
+                <strong>Observed Anatomical Cues:</strong> {aiResult.reasoning || '—'}
+              </p>
+              {aiResult.limitations && (
+                <p className="text-slate-500 dark:text-slate-400 leading-relaxed">
+                  <strong>Caveat:</strong> {aiResult.limitations}
+                </p>
+              )}
+              <p className="text-[11px] italic text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 p-2.5 rounded-lg border border-amber-200 dark:border-amber-700/60">
+                {aiResult.disclaimer}
+              </p>
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2 pt-1">
+              <Button variant="outline" className="flex-1" onClick={() => setResultModalOpen(false)}>
+                Close & Review
+              </Button>
+              {(aiResult.predicted_sex === 'Male' || aiResult.predicted_sex === 'Female') && (
+                <Button
+                  className="flex-1"
+                  onClick={() => {
+                    setConfirmedSex(aiResult.predicted_sex);
+                    setResultModalOpen(false);
+                    toast(`Selected ${aiResult.predicted_sex} — choose an Animal ID and click Save.`, 'info');
+                  }}
+                >
+                  <CheckCircle2 className="w-4 h-4" /> Use {aiResult.predicted_sex}
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   );
 };
