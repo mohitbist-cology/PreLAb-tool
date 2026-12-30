@@ -172,3 +172,98 @@ export const MetricCard: React.FC<{
     </div>
   );
 };
+
+export const GROUP_COLOR_PRESETS = [
+  '#64748b', // Slate
+  '#dc2626', // Red
+  '#ea580c', // Orange
+  '#d97706', // Amber
+  '#ca8a04', // Ochre
+  '#65a30d', // Lime
+  '#16a34a', // Green
+  '#0f766e', // Teal
+  '#0891b2', // Cyan
+  '#0284c7', // Sky
+  '#2563eb', // Blue
+  '#4f46e5', // Indigo
+  '#7c3aed', // Violet
+  '#db2777', // Pink
+];
+
+export const ColorPickerField: React.FC<{
+  value: string;
+  onChange: (hex: string) => void;
+}> = ({ value, onChange }) => {
+  const normalized = /^#[0-9a-fA-F]{6}$/.test(value) ? value : '#0f766e';
+  const isCustom = !GROUP_COLOR_PRESETS.some((c) => c.toLowerCase() === normalized.toLowerCase());
+
+  return (
+    <div className="space-y-2.5 pt-1">
+      <div className="flex flex-wrap items-center gap-2">
+        {GROUP_COLOR_PRESETS.map((c) => {
+          const active = normalized.toLowerCase() === c.toLowerCase();
+          return (
+            <button
+              key={c}
+              type="button"
+              onClick={() => onChange(c)}
+              title={c}
+              aria-label={`Select color ${c}`}
+              className={`w-7 h-7 rounded-full border-2 transition-transform ${
+                active
+                  ? 'border-navy-900 dark:border-white scale-110 ring-2 ring-teal-500/40'
+                  : 'border-white/60 dark:border-navy-800 hover:scale-105'
+              }`}
+              style={{ backgroundColor: c }}
+            />
+          );
+        })}
+
+        {/* Custom rainbow color ring wrapping native color picker */}
+        <label
+          title="Choose any custom color from the color wheel"
+          className={`relative w-8 h-8 rounded-full p-[3px] cursor-pointer transition-transform hover:scale-105 shrink-0 ${
+            isCustom ? 'ring-2 ring-teal-500/60 scale-110' : ''
+          }`}
+          style={{
+            background:
+              'conic-gradient(from 0deg, #ef4444, #f59e0b, #eab308, #22c55e, #06b6d4, #3b82f6, #8b5cf6, #ec4899, #ef4444)',
+          }}
+        >
+          <span
+            className="block w-full h-full rounded-full border-2 border-white dark:border-navy-900"
+            style={{ backgroundColor: normalized }}
+          />
+          <input
+            type="color"
+            value={normalized}
+            onChange={(e) => onChange(e.target.value)}
+            aria-label="Pick custom group color"
+            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+          />
+        </label>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <span
+          className="w-5 h-5 rounded-md border border-slate-300 dark:border-navy-600 shrink-0"
+          style={{ backgroundColor: normalized }}
+        />
+        <input
+          type="text"
+          value={value}
+          onChange={(e) => {
+            const v = e.target.value.trim();
+            if (/^#[0-9a-fA-F]{0,6}$/.test(v)) onChange(v);
+          }}
+          placeholder="#0f766e"
+          maxLength={7}
+          className="w-28 rounded-lg border border-slate-300 dark:border-navy-600 bg-white dark:bg-navy-950 px-2.5 py-1 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-600/40"
+        />
+        <span className="text-[11px] text-slate-500 dark:text-slate-400">
+          Tap the rainbow ring for custom color
+        </span>
+      </div>
+    </div>
+  );
+};

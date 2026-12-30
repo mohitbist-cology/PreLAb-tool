@@ -2,9 +2,7 @@ import React, { useState } from 'react';
 import { Download, FolderKanban, Pencil, Plus, Trash2 } from 'lucide-react';
 import { apiDownload, apiFetch } from '../api';
 import { useApp } from '../context/AppContext';
-import { Badge, Button, Card, EmptyState, FieldLabel, Input, Modal, Textarea } from '../components/ui';
-
-const GROUP_COLORS = ['#64748b', '#dc2626', '#0284c7', '#0f766e', '#7c3aed', '#d97706'];
+import { Badge, Button, Card, ColorPickerField, EmptyState, FieldLabel, Input, Modal, Textarea } from '../components/ui';
 
 export const ProjectsPage: React.FC = () => {
   const { projects, activeProject, setActiveProjectId, refreshProjects, user, toast } = useApp();
@@ -230,20 +228,20 @@ export const ProjectsPage: React.FC = () => {
                   <table className="w-full text-xs">
                     <thead>
                       <tr className="text-left border-b border-slate-200 dark:border-navy-700 text-slate-500 dark:text-slate-400">
-                        <th className="py-2 pr-3">Code</th>
+                        <th className="py-2 pr-3 whitespace-nowrap">Code</th>
                         <th className="py-2 pr-3">Group Name</th>
-                        <th className="py-2 pr-3">Blinded Code</th>
-                        <th className="py-2 pr-3">Target n</th>
+                        <th className="py-2 pr-3 whitespace-nowrap">Blinded Code</th>
+                        <th className="py-2 pr-3 whitespace-nowrap">Target n</th>
                         <th className="py-2 pr-3">Description</th>
-                        {canEdit && <th className="py-2 text-right">Actions</th>}
+                        {canEdit && <th className="py-2 text-right whitespace-nowrap">Actions</th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-navy-800">
                       {activeProject.groups.map((g) => (
                         <tr key={g.id}>
-                          <td className="py-2.5 pr-3 font-semibold">
+                          <td className="py-2.5 pr-3 font-semibold whitespace-nowrap">
                             <span className="inline-flex items-center gap-1.5">
-                              <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: g.color }} />
+                              <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: g.color }} />
                               {user?.role === 'Observer' && g.blinded_code ? g.blinded_code : g.code}
                             </span>
                           </td>
@@ -357,25 +355,16 @@ export const ProjectsPage: React.FC = () => {
               <Input value={groupDraft.code} onChange={(e) => setGroupDraft({ ...groupDraft, code: e.target.value })} placeholder="POS" required />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <FieldLabel>Target Sample Size (n)</FieldLabel>
-              <Input type="number" min={1} value={groupDraft.target_sample_size} onChange={(e) => setGroupDraft({ ...groupDraft, target_sample_size: Number(e.target.value) })} />
-            </div>
-            <div>
-              <FieldLabel>Chart Color</FieldLabel>
-              <div className="flex items-center gap-2 pt-1.5">
-                {GROUP_COLORS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setGroupDraft({ ...groupDraft, color: c })}
-                    className={`w-6 h-6 rounded-full border-2 ${groupDraft.color === c ? 'border-navy-900 dark:border-white scale-110' : 'border-transparent'}`}
-                    style={{ backgroundColor: c }}
-                  />
-                ))}
-              </div>
-            </div>
+          <div>
+            <FieldLabel>Target Sample Size (n)</FieldLabel>
+            <Input type="number" min={1} value={groupDraft.target_sample_size} onChange={(e) => setGroupDraft({ ...groupDraft, target_sample_size: Number(e.target.value) })} />
+          </div>
+          <div>
+            <FieldLabel>Chart Color</FieldLabel>
+            <ColorPickerField
+              value={groupDraft.color}
+              onChange={(color) => setGroupDraft({ ...groupDraft, color })}
+            />
           </div>
           <div>
             <FieldLabel>Description / Treatment Notes</FieldLabel>

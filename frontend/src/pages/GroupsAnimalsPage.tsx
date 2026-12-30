@@ -13,9 +13,7 @@ import {
 import { apiDownload, apiFetch } from '../api';
 import { useApp } from '../context/AppContext';
 import { Subject } from '../types';
-import { Badge, Button, Card, EmptyState, FieldLabel, Input, Modal, Select, Textarea } from '../components/ui';
-
-const GROUP_COLORS = ['#64748b', '#dc2626', '#0284c7', '#0f766e', '#7c3aed', '#d97706'];
+import { Badge, Button, Card, ColorPickerField, EmptyState, FieldLabel, Input, Modal, Select, Textarea } from '../components/ui';
 
 export const GroupsAnimalsPage: React.FC = () => {
   const { activeProject, refreshProjects, user, toast } = useApp();
@@ -507,25 +505,16 @@ export const GroupsAnimalsPage: React.FC = () => {
               <Input value={groupDraft.code} onChange={(e) => setGroupDraft({ ...groupDraft, code: e.target.value })} placeholder="e.g., VEH" required />
             </div>
           </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <FieldLabel>Target Animals (n)</FieldLabel>
-              <Input type="number" min={1} value={groupDraft.target_sample_size} onChange={(e) => setGroupDraft({ ...groupDraft, target_sample_size: Number(e.target.value) })} />
-            </div>
-            <div>
-              <FieldLabel>Color</FieldLabel>
-              <div className="flex items-center gap-2 pt-1.5">
-                {GROUP_COLORS.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => setGroupDraft({ ...groupDraft, color: c })}
-                    className={`w-6 h-6 rounded-full border-2 ${groupDraft.color === c ? 'border-navy-900 dark:border-white scale-110' : 'border-transparent'}`}
-                    style={{ backgroundColor: c }}
-                  />
-                ))}
-              </div>
-            </div>
+          <div>
+            <FieldLabel>Target Animals (n)</FieldLabel>
+            <Input type="number" min={1} value={groupDraft.target_sample_size} onChange={(e) => setGroupDraft({ ...groupDraft, target_sample_size: Number(e.target.value) })} />
+          </div>
+          <div>
+            <FieldLabel>Color</FieldLabel>
+            <ColorPickerField
+              value={groupDraft.color}
+              onChange={(color) => setGroupDraft({ ...groupDraft, color })}
+            />
           </div>
           <div>
             <FieldLabel>Description / Treatment Note</FieldLabel>

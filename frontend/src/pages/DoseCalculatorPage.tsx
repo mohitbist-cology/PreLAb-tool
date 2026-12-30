@@ -1,8 +1,112 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Calculator, Download, FlaskConical, Plus, Trash2 } from 'lucide-react';
+import { AlertTriangle, Calculator, Download, FlaskConical, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { apiDownload, apiFetch } from '../api';
 import { useApp } from '../context/AppContext';
 import { Badge, Button, Card, EmptyState, FieldLabel, Input, Modal, Select } from '../components/ui';
+
+interface ParsedDrugComponent {
+  drug: string;
+  dose: string;
+  unit: 'mg/kg' | 'µg/kg';
+}
+
+interface ParsedGroupInfo {
+  drug_name: string;
+  prescribed_dose: string;
+  dose_unit: 'mg/kg' | 'µg/kg';
+  vehicle_type: string;
+  components: ParsedDrugComponent[];
+  source: 'parsed' | 'combo' | 'vehicle_only' | 'group_name';
+  raw_description: string;
+}
+
+function parseGroupTreatment(description?: string | null, groupName?: string | null): ParsedGroupInfo {
+  const raw = (description || '').trim();
+  const fallbackName = (groupName || '').trim();
+
+  if (!raw) {
+    return {
+      drug_name: fallbackName,
+      prescribed_dose: '',
+      dose_unit: 'mg/kg',
+      vehicle_type: '0.9% Normal Saline',
+      components: [],
+      source: 'group_name',
+      raw_description: '',
+    };
+  }
+
+  // Split potential multi-drug descriptions like "Berberine HCL 10.30mg/kg+Lutrolin 10.30mg/kg"
+  const parts = raw
+    .split(/\s*(?:\+|&|;|,|\band\b)\s*/i)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const doseRegex = /^(.*?)\s*(\d+(?:\.\d+)?)\s*(mg|µg|ug|mcg)\s*\/\s*kg\b/i;
+  const components: ParsedDrugComponent[] = [];
+  let detectedVehicle = '';
+
+  for (const part of parts) {
+    const m = part.match(doseRegex);
+    if (m) {
+      const drug = m[1].replace(/^[\s\-:]+|[\s\-:]+$/g, '').trim();
+      const dose = m[2];
+      const unitRaw = m[3].toLowerCase();
+      const unit: 'mg/kg' | 'µg/kg' = unitRaw === 'mg' ? 'mg/kg' : 'µg/kg';
+      components.push({ drug: drug || fallbackName || part, dose, unit });
+    } else if (/cmc|saline|water|vehicle|dmso|tween|oil|ethanol|peg|%w\/v|%v\/v/i.test(part)) {
+      detectedVehicle = part;
+    }
+  }
+
+  if (components.length === 1) {
+    return {
+      drug_name: components[0].drug,
+      prescribed_dose: components[0].dose,
+      dose_unit: components[0].unit,
+      vehicle_type: detectedVehicle || '0.9% Normal Saline',
+      components,
+      source: 'parsed',
+      raw_description: raw,
+    };
+  }
+
+  if (components.length > 1) {
+    return {
+      drug_name: components.map((c) => c.drug).join(' + '),
+      prescribed_dose: components[0].dose,
+      dose_unit: components[0].unit,
+      vehicle_type: detectedVehicle || '0.9% Normal Saline',
+      components,
+      source: 'combo',
+      raw_description: raw,
+    };
+  }
+
+  // No mg/kg or µg/kg found — treat as vehicle/control description
+  return {
+    drug_name: raw,
+    prescribed_dose: '0',
+    dose_unit: 'mg/kg',
+    vehicle_type: detectedVehicle || raw,
+    components: [],
+    source: 'vehicle_only',
+    raw_description: raw,
+  };
+}
+
+interface BatchPlanRow {
+  group_id: number;
+  group_name: string;
+  group_code: string;
+  selected: boolean;
+  drug_name: string;
+  prescribed_dose: string;
+  dose_unit: 'mg/kg' | 'µg/kg';
+  vehicle_type: string;
+  source: ParsedGroupInfo['source'];
+  raw_description: string;
+}
 
 export const DoseCalculatorPage: React.FC = () => {
   const { activeProject, user, toast } = useApp();
@@ -41,9 +145,16 @@ export const DoseCalculatorPage: React.FC = () => {
   const [dil, setDil] = useState({ c1: '100', v1: '', c2: '20', v2: '10', conc_unit: 'mg/mL', vol_unit: 'mL' });
   const [dilRes, setDilRes] = useState<any>(null);
 
-  // New group dose plan form (concentration & max volume are OPTIONAL; supports entering individual animal body weights right in the modal!)
+  // New group dose plan form (auto-fills from Experimental Groups description!)
   const [planShowConcOpts, setPlanShowConcOpts] = useState(false);
   const [manualWeightsText, setManualWeightsText] = useState('');
+  const [parsedHint, setParsedHint] = useState<ParsedGroupInfo | null>(null);
+  const [batchOpen, setBatchOpen] = useState(false);
+  const [batchRows, setBatchRows] = useState<BatchPlanRow[]>([]);
+  const [batchFreq, setBatchFreq] = useState('1');
+  const [batchDays, setBatchDays] = useState('14');
+  const [batchOverage, setBatchOverage] = useState('10');
+  const [batchSaving, setBatchSaving] = useState(false);
   const [planForm, setPlanForm] = useState({
     group_id: '',
     drug_name: '',
@@ -59,6 +170,115 @@ export const DoseCalculatorPage: React.FC = () => {
     overage_percent: '10',
     notes: '',
   });
+
+  const applyGroupToPlanForm = (groupIdStr: string) => {
+    const grp = activeProject?.groups.find((g) => String(g.id) === groupIdStr);
+    if (!grp) {
+      setParsedHint(null);
+      setPlanForm((f) => ({ ...f, group_id: groupIdStr }));
+      return;
+    }
+    const info = parseGroupTreatment(grp.description, grp.name);
+    setParsedHint(info);
+    setPlanForm((f) => ({
+      ...f,
+      group_id: groupIdStr,
+      drug_name: info.drug_name,
+      prescribed_dose: info.prescribed_dose || f.prescribed_dose,
+      dose_unit: info.dose_unit,
+      vehicle_type: info.vehicle_type || f.vehicle_type,
+      notes: grp.description ? `Auto-filled from group: ${grp.description}` : '',
+    }));
+  };
+
+  const openCreateModal = () => {
+    const firstId = activeProject?.groups?.length ? String(activeProject.groups[0].id) : '';
+    setOpenCreate(true);
+    if (firstId) applyGroupToPlanForm(firstId);
+  };
+
+  const openBatchModal = () => {
+    if (!activeProject) return;
+    const rows: BatchPlanRow[] = [];
+    for (const g of activeProject.groups) {
+      const info = parseGroupTreatment(g.description, g.name);
+      if (info.source === 'combo' && info.components.length > 1) {
+        // Add one selectable row per drug component so multi-drug groups calculate accurately
+        for (const c of info.components) {
+          rows.push({
+            group_id: g.id,
+            group_name: g.name,
+            group_code: g.code,
+            selected: true,
+            drug_name: c.drug,
+            prescribed_dose: c.dose,
+            dose_unit: c.unit,
+            vehicle_type: info.vehicle_type,
+            source: 'combo',
+            raw_description: info.raw_description,
+          });
+        }
+      } else {
+        rows.push({
+          group_id: g.id,
+          group_name: g.name,
+          group_code: g.code,
+          selected: info.source === 'parsed',
+          drug_name: info.drug_name,
+          prescribed_dose: info.prescribed_dose || '0',
+          dose_unit: info.dose_unit,
+          vehicle_type: info.vehicle_type,
+          source: info.source,
+          raw_description: info.raw_description,
+        });
+      }
+    }
+    setBatchRows(rows);
+    setBatchOpen(true);
+  };
+
+  const handleBatchCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeProject) return;
+    const chosen = batchRows.filter((r) => r.selected && r.drug_name.trim() !== '' && Number(r.prescribed_dose) >= 0);
+    if (chosen.length === 0) {
+      toast('Select at least one group row to create dose plans.', 'info');
+      return;
+    }
+    setBatchSaving(true);
+    let created = 0;
+    try {
+      for (const r of chosen) {
+        await apiFetch('/doses/plans', {
+          method: 'POST',
+          body: JSON.stringify({
+            project_id: activeProject.id,
+            group_id: r.group_id,
+            drug_name: r.drug_name.trim(),
+            prescribed_dose: Number(r.prescribed_dose),
+            dose_unit: r.dose_unit,
+            concentration: null,
+            concentration_unit: 'mg/mL',
+            route: 'Oral (p.o.)',
+            frequency_per_day: Number(batchFreq) || 1,
+            duration_days: Number(batchDays) || 14,
+            vehicle_type: r.vehicle_type || '0.9% Normal Saline',
+            max_volume_ml_per_kg: 10,
+            overage_percent: Number(batchOverage) || 0,
+            notes: r.raw_description ? `Auto-filled from group: ${r.raw_description}` : null,
+          }),
+        });
+        created += 1;
+      }
+      setBatchOpen(false);
+      toast(`Created ${created} group dose plan(s) from Experimental Groups!`, 'success');
+      await loadPlans();
+    } catch (err: any) {
+      toast(err.message, 'error');
+    } finally {
+      setBatchSaving(false);
+    }
+  };
 
   const canEdit = user?.role === 'PI' || user?.role === 'Researcher';
 
@@ -221,9 +441,14 @@ export const DoseCalculatorPage: React.FC = () => {
             </Button>
           )}
           {canEdit && activeProject && (
-            <Button onClick={() => setOpenCreate(true)}>
-              <Plus className="w-4 h-4" /> New Group Dose Plan
-            </Button>
+            <>
+              <Button variant="secondary" size="sm" onClick={openBatchModal}>
+                <Sparkles className="w-3.5 h-3.5" /> Auto-Fill All Groups
+              </Button>
+              <Button onClick={openCreateModal}>
+                <Plus className="w-4 h-4" /> New Group Dose Plan
+              </Button>
+            </>
           )}
         </div>
       </div>
@@ -678,13 +903,61 @@ export const DoseCalculatorPage: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <FieldLabel required>Experimental Group</FieldLabel>
-              <Select value={planForm.group_id} onChange={(e) => setPlanForm({ ...planForm, group_id: e.target.value })} required>
+              <Select value={planForm.group_id} onChange={(e) => applyGroupToPlanForm(e.target.value)} required>
                 {activeProject?.groups.map((g) => (
                   <option key={g.id} value={g.id}>{g.name} ({g.code})</option>
                 ))}
               </Select>
             </div>
             <div><FieldLabel required>Drug / Extract Name</FieldLabel><Input value={planForm.drug_name} onChange={(e) => setPlanForm({ ...planForm, drug_name: e.target.value })} placeholder="e.g., Sitagliptin or Plant Extract" required /></div>
+
+            {parsedHint && parsedHint.raw_description && (
+              <div className="sm:col-span-2 p-2.5 rounded-lg bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-700/60 text-[11px] text-teal-900 dark:text-teal-200 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5 shrink-0 text-teal-600" />
+                  <span>
+                    Auto-filled from group description: <strong>{parsedHint.raw_description}</strong>
+                  </span>
+                </div>
+                {parsedHint.source === 'combo' && parsedHint.components.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <span className="opacity-80">Multiple drugs detected — click to fill:</span>
+                    {parsedHint.components.map((c, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() => setPlanForm((f) => ({ ...f, drug_name: c.drug, prescribed_dose: c.dose, dose_unit: c.unit }))}
+                        className="px-2 py-0.5 rounded bg-white dark:bg-navy-900 border border-teal-300 dark:border-teal-600 font-medium hover:bg-teal-100 dark:hover:bg-teal-900/60"
+                      >
+                        {c.drug} ({c.dose} {c.unit})
+                      </button>
+                    ))}
+                    {parsedHint.components.every((c) => c.unit === parsedHint.components[0].unit) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const total = parsedHint.components.reduce((acc, c) => acc + Number(c.dose), 0);
+                          setPlanForm((f) => ({
+                            ...f,
+                            drug_name: parsedHint.components.map((c) => c.drug).join(' + '),
+                            prescribed_dose: String(Number(total.toFixed(4))),
+                            dose_unit: parsedHint.components[0].unit,
+                          }));
+                        }}
+                        className="px-2 py-0.5 rounded bg-teal-700 text-white font-medium hover:bg-teal-800"
+                      >
+                        Combined ({Number(parsedHint.components.reduce((acc, c) => acc + Number(c.dose), 0).toFixed(4))} {parsedHint.components[0].unit})
+                      </button>
+                    )}
+                  </div>
+                )}
+                {parsedHint.source === 'vehicle_only' && (
+                  <div className="text-amber-800 dark:text-amber-300">
+                    No mg/kg or µg/kg dose found in description — set to 0 mg/kg (vehicle/control). Edit if needed before saving.
+                  </div>
+                )}
+              </div>
+            )}
             <div><FieldLabel required>Std Dose</FieldLabel><Input type="number" step="any" min="0" value={planForm.prescribed_dose} onChange={(e) => setPlanForm({ ...planForm, prescribed_dose: e.target.value })} required /></div>
             <div>
               <FieldLabel>Dose Unit</FieldLabel>
@@ -750,6 +1023,87 @@ export const DoseCalculatorPage: React.FC = () => {
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" type="button" onClick={() => setOpenCreate(false)}>Cancel</Button>
             <Button type="submit">Save Group Dose Plan</Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Auto-Fill All Groups Batch Modal */}
+      <Modal open={batchOpen} onClose={() => setBatchOpen(false)} title="Auto-Fill Dose Plans from Experimental Groups" size="xl">
+        <form onSubmit={handleBatchCreate} className="space-y-4">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Review drugs &amp; doses parsed directly from your <strong>Experimental Groups</strong> descriptions. Combination groups (with <code>+</code>) are split into separate rows so every drug is calculated individually. Verify values before creating.
+          </p>
+
+          <div className="grid grid-cols-3 gap-3">
+            <div><FieldLabel>Frequency (/day)</FieldLabel><Input type="number" min={1} max={12} value={batchFreq} onChange={(e) => setBatchFreq(e.target.value)} /></div>
+            <div><FieldLabel>Duration (days)</FieldLabel><Input type="number" min={1} max={365} value={batchDays} onChange={(e) => setBatchDays(e.target.value)} /></div>
+            <div><FieldLabel>Overage (%)</FieldLabel><Input type="number" step="any" min={0} max={200} value={batchOverage} onChange={(e) => setBatchOverage(e.target.value)} /></div>
+          </div>
+
+          <div className="overflow-x-auto max-h-80 overflow-y-auto border border-slate-200 dark:border-navy-700 rounded-lg">
+            <table className="w-full text-xs">
+              <thead className="bg-slate-50 dark:bg-navy-950 sticky top-0">
+                <tr className="text-left border-b border-slate-200 dark:border-navy-700 text-slate-500">
+                  <th className="py-2 px-2 w-8">Use</th>
+                  <th className="py-2 pr-2 whitespace-nowrap">Group</th>
+                  <th className="py-2 pr-2">Drug / Extract Name</th>
+                  <th className="py-2 pr-2 w-24">Std Dose</th>
+                  <th className="py-2 pr-2 w-24">Unit</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-navy-800">
+                {batchRows.map((row, idx) => (
+                  <tr key={`${row.group_id}-${idx}`}>
+                    <td className="py-2 px-2">
+                      <input
+                        type="checkbox"
+                        checked={row.selected}
+                        onChange={(e) => setBatchRows((prev) => prev.map((r, i) => (i === idx ? { ...r, selected: e.target.checked } : r)))}
+                        className="rounded border-slate-300 text-teal-700"
+                      />
+                    </td>
+                    <td className="py-2 pr-2 whitespace-nowrap">
+                      <Badge tone="navy">{row.group_code}</Badge>
+                      <div className="text-[10px] text-slate-400 max-w-[160px] truncate">{row.group_name}</div>
+                    </td>
+                    <td className="py-2 pr-2">
+                      <Input
+                        value={row.drug_name}
+                        onChange={(e) => setBatchRows((prev) => prev.map((r, i) => (i === idx ? { ...r, drug_name: e.target.value } : r)))}
+                        className="py-1 px-2 text-xs"
+                      />
+                    </td>
+                    <td className="py-2 pr-2">
+                      <Input
+                        type="number"
+                        step="any"
+                        min="0"
+                        value={row.prescribed_dose}
+                        onChange={(e) => setBatchRows((prev) => prev.map((r, i) => (i === idx ? { ...r, prescribed_dose: e.target.value } : r)))}
+                        className="py-1 px-2 text-xs"
+                      />
+                    </td>
+                    <td className="py-2 pr-2">
+                      <Select
+                        value={row.dose_unit}
+                        onChange={(e) => setBatchRows((prev) => prev.map((r, i) => (i === idx ? { ...r, dose_unit: e.target.value as any } : r)))}
+                        className="py-1 px-2 text-xs"
+                      >
+                        <option value="mg/kg">mg/kg</option>
+                        <option value="µg/kg">µg/kg</option>
+                      </Select>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-1">
+            <Button variant="outline" type="button" onClick={() => setBatchOpen(false)}>Cancel</Button>
+            <Button type="submit" disabled={batchSaving}>
+              <Sparkles className="w-3.5 h-3.5" /> {batchSaving ? 'Creating…' : `Create ${batchRows.filter((r) => r.selected).length} Dose Plan(s)`}
+            </Button>
           </div>
         </form>
       </Modal>
