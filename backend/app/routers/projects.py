@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.audit import record_audit
 from app.database import get_db
@@ -29,7 +29,12 @@ def dashboard_overview(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    projects = accessible_projects_query(db, current_user).order_by(Project.updated_at.desc()).all()
+    projects = (
+        accessible_projects_query(db, current_user)
+        .options(selectinload(Project.groups))
+        .order_by(Project.updated_at.desc())
+        .all()
+    )
     owned_ids = [p.id for p in projects]
 
     if project_id is not None:
@@ -116,7 +121,12 @@ def dashboard_overview(
 
 @router.get("", response_model=list[ProjectOut])
 def list_projects(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    projects = accessible_projects_query(db, current_user).order_by(Project.updated_at.desc()).all()
+    projects = (
+        accessible_projects_query(db, current_user)
+        .options(selectinload(Project.groups))
+        .order_by(Project.updated_at.desc())
+        .all()
+    )
     return [ProjectOut.model_validate(p) for p in projects]
 
 

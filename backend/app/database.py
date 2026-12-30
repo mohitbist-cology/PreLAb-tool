@@ -13,6 +13,7 @@ engine = create_engine(
     settings.DATABASE_URL,
     connect_args={"check_same_thread": False} if is_sqlite else {},
     pool_pre_ping=True,
+    **({} if is_sqlite else {"pool_size": 5, "max_overflow": 5, "pool_recycle": 300}),
 )
 
 if is_sqlite:

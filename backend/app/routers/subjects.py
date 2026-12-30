@@ -7,7 +7,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
 from openpyxl import load_workbook
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.audit import record_audit
 from app.database import get_db
@@ -143,6 +143,7 @@ def list_subjects(
     get_owned_project_or_404(db, project_id, current_user)
     rows = (
         db.query(Subject)
+        .options(joinedload(Subject.group))
         .filter(Subject.project_id == project_id)
         .order_by(Subject.animal_id.asc())
         .all()
@@ -436,18 +437,27 @@ def list_project_weights(
     is_obs = current_user.role == "Observer"
     subjects = (
         db.query(Subject)
+        .options(joinedload(Subject.group))
         .filter(Subject.project_id == project_id)
         .order_by(Subject.animal_id.asc())
         .all()
     )
-    out = []
-    for s in subjects:
-        records = (
+    # Single batch query for ALL weight records (eliminates N+1 cross-region DB latency!)
+    subj_ids = [s.id for s in subjects]
+    records_by_subj: dict[int, list[BodyWeightRecord]] = {sid: [] for sid in subj_ids}
+    if subj_ids:
+        all_recs = (
             db.query(BodyWeightRecord)
-            .filter(BodyWeightRecord.subject_id == s.id)
+            .filter(BodyWeightRecord.subject_id.in_(subj_ids))
             .order_by(BodyWeightRecord.recorded_at.asc())
             .all()
         )
+        for r in all_recs:
+            records_by_subj[r.subject_id].append(r)
+
+    out = []
+    for s in subjects:
+        records = records_by_subj.get(s.id, [])
         grp_label = None
         grp_code = None
         grp_color = "#0f766e"

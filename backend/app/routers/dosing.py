@@ -221,7 +221,73 @@ def list_dose_plans(
 ):
     get_owned_project_or_404(db, project_id, current_user)
     plans = db.query(DosePlan).filter(DosePlan.project_id == project_id).order_by(DosePlan.group_id.asc()).all()
-    return [_compute_plan_payload(db, p, current_user.role) for p in plans]
+    if not plans:
+        return []
+
+    # Batch-fetch all subjects and groups once (avoids N+1 remote DB roundtrips!)
+    all_animals = db.query(Subject).filter(Subject.project_id == project_id).order_by(Subject.animal_id.asc()).all()
+    animals_by_group: dict[int, list[dict]] = {}
+    for s in all_animals:
+        if s.group_id is None:
+            continue
+        animals_by_group.setdefault(s.group_id, []).append({
+            "id": s.id,
+            "animal_id": s.animal_id,
+            "blinded_code": s.blinded_code,
+            "cage_number": s.cage_number,
+            "sex": s.sex,
+            "latest_weight_g": s.latest_weight_g,
+            "is_dropped_out": s.is_dropped_out,
+            "is_deceased": s.is_deceased,
+        })
+    groups_map = {
+        g.id: g for g in db.query(ExperimentalGroup).filter(ExperimentalGroup.project_id == project_id).all()
+    }
+
+    dirty = False
+    results = []
+    for plan in plans:
+        summary = calculate_dose_plan_summary(
+            animals=animals_by_group.get(plan.group_id, []),
+            drug_name=plan.drug_name,
+            prescribed_dose=plan.prescribed_dose,
+            dose_unit=plan.dose_unit,
+            concentration=plan.concentration,
+            concentration_unit=plan.concentration_unit,
+            frequency_per_day=plan.frequency_per_day,
+            duration_days=plan.duration_days,
+            max_volume_ml_per_kg=plan.max_volume_ml_per_kg,
+            overage_percent=plan.overage_percent,
+            route=plan.route,
+            vehicle_type=plan.vehicle_type,
+        )
+        if plan.approval_status != summary["approval_status"]:
+            plan.approval_status = summary["approval_status"]
+            dirty = True
+        group = groups_map.get(plan.group_id)
+        group_label = (
+            group.blinded_code
+            if (current_user.role == "Observer" and group and group.blinded_code)
+            else (group.name if group else f"Group {plan.group_id}")
+        )
+        group_code = (
+            group.blinded_code
+            if (current_user.role == "Observer" and group and group.blinded_code)
+            else (group.code if group else "")
+        )
+        results.append({
+            "id": plan.id,
+            "project_id": plan.project_id,
+            "group_id": plan.group_id,
+            "group_name": group_label,
+            "group_code": group_code,
+            "notes": plan.notes,
+            "updated_at": plan.updated_at.isoformat() if plan.updated_at else None,
+            "summary": summary,
+        })
+    if dirty:
+        db.commit()
+    return results
 
 
 @router.post("/plans", status_code=status.HTTP_201_CREATED)
