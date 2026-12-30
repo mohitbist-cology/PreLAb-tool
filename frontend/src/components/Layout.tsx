@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  Activity,
   Camera,
   ClipboardCheck,
   FileText,
@@ -22,7 +21,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { NavRoute } from '../types';
-import { Badge } from './ui';
+import { Badge, PreLabLogo } from './ui';
 
 const NAV_ITEMS: { id: NavRoute; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -54,15 +53,13 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const navContent = (
     <div className="flex flex-col h-full bg-navy-900 text-slate-200 border-r border-navy-800">
       {/* Brand */}
-      <div className="h-16 px-4 flex items-center justify-between border-b border-navy-800">
-        <div className="flex items-center gap-2.5 overflow-hidden">
-          <div className="w-8 h-8 rounded-lg bg-teal-600 flex items-center justify-center shrink-0 shadow">
-            <Activity className="w-4.5 h-4.5 text-white" />
-          </div>
+      <div className="min-h-16 py-2.5 px-3.5 flex items-center justify-between gap-2 border-b border-navy-800">
+        <div className="flex items-center gap-2.5 overflow-hidden min-w-0">
+          <PreLabLogo className="w-9 h-9 shadow" />
           {!collapsed && (
             <div className="min-w-0">
-              <div className="text-sm font-bold tracking-tight text-white truncate">PreLab Toolkit</div>
-              <div className="text-[10px] text-teal-300/90 truncate">PRMS Research Suite</div>
+              <div className="text-sm font-bold tracking-tight text-white leading-tight truncate">PreLab Toolkit</div>
+              <div className="text-[10px] text-teal-300/90 leading-tight mt-0.5">Preclinical Research Management System</div>
             </div>
           )}
         </div>

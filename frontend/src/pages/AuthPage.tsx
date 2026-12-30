@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Activity, ShieldCheck } from 'lucide-react';
+import { ShieldCheck } from 'lucide-react';
 import { apiFetch } from '../api';
 import { useApp } from '../context/AppContext';
-import { Button, FieldLabel, Input, Select } from '../components/ui';
+import { Button, FieldLabel, Input, PreLabLogo, Select } from '../components/ui';
 
 export const AuthPage: React.FC = () => {
   const { login, register, toast } = useApp();
@@ -82,12 +82,10 @@ export const AuthPage: React.FC = () => {
       <div className="hidden lg:flex lg:w-1/2 bg-navy-900 text-white p-12 flex-col justify-between relative overflow-hidden">
         <div>
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-teal-600 flex items-center justify-center shadow-lg">
-              <Activity className="w-5 h-5 text-white" />
-            </div>
+            <PreLabLogo className="w-11 h-11 rounded-xl shadow-lg" />
             <div>
               <h1 className="text-xl font-bold tracking-tight">PreLab Toolkit</h1>
-              <p className="text-xs text-teal-300">From Experimental Planning to Data Collection</p>
+              <p className="text-xs text-teal-300">Preclinical Research Management System</p>
             </div>
           </div>
 
@@ -127,12 +125,10 @@ export const AuthPage: React.FC = () => {
       <div className="flex-1 flex items-center justify-center p-6">
         <div className="w-full max-w-md bg-white dark:bg-navy-900 border border-slate-200 dark:border-navy-700 rounded-2xl shadow-xl p-8">
           <div className="lg:hidden flex items-center gap-2.5 mb-6">
-            <div className="w-9 h-9 rounded-lg bg-teal-600 flex items-center justify-center">
-              <Activity className="w-4 h-4 text-white" />
-            </div>
+            <PreLabLogo className="w-10 h-10 rounded-xl shadow" />
             <div>
-              <div className="font-bold text-navy-900 dark:text-white">PreLab Toolkit</div>
-              <div className="text-[11px] text-teal-700 dark:text-teal-300">PRMS Suite v1.0.0</div>
+              <div className="font-bold text-navy-900 dark:text-white leading-tight">PreLab Toolkit</div>
+              <div className="text-[11px] text-teal-700 dark:text-teal-300 leading-tight">Preclinical Research Management System</div>
             </div>
           </div>
 

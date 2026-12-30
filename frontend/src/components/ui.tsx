@@ -1,6 +1,40 @@
 import React from 'react';
 import { X } from 'lucide-react';
 
+export const PreLabLogo: React.FC<{ className?: string }> = ({ className = 'w-8 h-8' }) => (
+  <svg
+    viewBox="0 0 1024 1024"
+    role="img"
+    aria-label="PreLab Toolkit logo"
+    className={`shrink-0 rounded-lg ${className}`}
+  >
+    <rect width="1024" height="1024" rx="180" fill="#0F5C63" />
+    <g fill="#FFFFFF">
+      <circle cx="292" cy="300" r="156" />
+      <circle cx="732" cy="300" r="156" />
+    </g>
+    <g fill="#F4A9B4">
+      <circle cx="292" cy="300" r="100" />
+      <circle cx="732" cy="300" r="100" />
+    </g>
+    <path fill="#FFFFFF" stroke="#0F5C63" strokeWidth="14" d="M512 250C702 250 796 390 764 525C732 660 632 730 568 828C542 868 482 868 456 828C392 730 292 660 260 525C228 390 322 250 512 250Z" />
+    <g fill="#C8203F">
+      <ellipse cx="390" cy="505" rx="42" ry="50" />
+      <ellipse cx="634" cy="505" rx="42" ry="50" />
+    </g>
+    <g fill="#FFFFFF">
+      <circle cx="404" cy="486" r="14" />
+      <circle cx="648" cy="486" r="14" />
+    </g>
+    <ellipse cx="512" cy="818" rx="52" ry="36" fill="#E9798C" />
+    <g fill="none" stroke="#9CC9CC" strokeWidth="12" strokeLinecap="round">
+      <path d="M432 740Q300 690 150 690M434 772Q300 745 165 778M592 740Q724 690 874 690M590 772Q724 745 859 728" />
+    </g>
+    <circle cx="826" cy="842" r="126" fill="#FFB52E" stroke="#0F5C63" strokeWidth="16" />
+    <path fill="none" stroke="#10363A" strokeWidth="18" strokeLinecap="round" strokeLinejoin="round" d="M796 774H856M806 774V824L766 894Q758 912 778 912H874Q894 912 886 894L846 824V774M786 862H866" />
+  </svg>
+);
+
 export const Card: React.FC<{
   children: React.ReactNode;
   className?: string;
