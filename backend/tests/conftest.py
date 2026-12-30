@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 _tmp_db = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
 _tmp_db.close()
 os.environ["DATABASE_URL"] = f"sqlite:///{_tmp_db.name}"
+os.environ["ENABLE_DEMO_ACCOUNTS"] = "true"
 
 from app.database import Base, SessionLocal, engine
 from app.main import app

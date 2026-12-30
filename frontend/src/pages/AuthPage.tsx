@@ -7,8 +7,8 @@ import { Button, FieldLabel, Input, Select } from '../components/ui';
 export const AuthPage: React.FC = () => {
   const { login, register, toast } = useApp();
   const [mode, setMode] = useState<'login' | 'register' | 'forgot' | 'reset'>('login');
-  const [email, setEmail] = useState('pi@prelab.demo');
-  const [password, setPassword] = useState('prelab123');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [role, setRole] = useState<'PI' | 'Researcher' | 'Observer'>('Researcher');
   const [institution, setInstitution] = useState('');
@@ -71,11 +71,9 @@ export const AuthPage: React.FC = () => {
     }
   };
 
-  const quickFill = (demoEmail: string) => {
-    setMode('login');
-    setEmail(demoEmail);
-    setPassword('prelab123');
+  const handleReset = () => {
     setError(null);
+    setInfoMsg(null);
   };
 
   return (
@@ -205,7 +203,7 @@ export const AuthPage: React.FC = () => {
 
             <div>
               <FieldLabel required>Email Address</FieldLabel>
-              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required readOnly={mode === 'reset'} />
+              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@university.edu" required readOnly={mode === 'reset'} />
             </div>
 
             {(mode === 'login' || mode === 'register') && (
@@ -284,8 +282,7 @@ export const AuthPage: React.FC = () => {
             <button
               onClick={() => {
                 setMode(mode === 'login' ? 'register' : 'login');
-                setError(null);
-                setInfoMsg(null);
+                handleReset();
               }}
               className="text-xs text-teal-700 hover:underline dark:text-teal-400 font-medium"
             >
@@ -293,31 +290,9 @@ export const AuthPage: React.FC = () => {
             </button>
           </div>
 
-          {/* Demo Accounts Helper */}
-          <div className="mt-6 pt-5 border-t border-slate-200 dark:border-navy-800">
-            <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wide mb-2">
-              Simulated Demo Accounts (password: prelab123)
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {[
-                ['PI', 'pi@prelab.demo'],
-                ['Researcher', 'researcher@prelab.demo'],
-                ['Observer', 'observer@prelab.demo'],
-              ].map(([label, mail]) => (
-                <button
-                  key={mail}
-                  type="button"
-                  onClick={() => quickFill(mail)}
-                  className="px-2 py-1.5 text-[11px] font-medium rounded-md border border-slate-200 dark:border-navy-700 hover:bg-teal-50 hover:border-teal-300 dark:hover:bg-navy-800 text-slate-700 dark:text-slate-200 transition-colors"
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            <p className="text-[10px] text-slate-400 mt-2">
-              Demo study includes a synthetic dataset clearly marked <code className="font-mono">[SIMULATED DEMO DATA]</code>. Master key password for the demo randomization run: <code className="font-mono">demo-master-key</code>.
-            </p>
-          </div>
+          <p className="mt-6 pt-4 border-t border-slate-100 dark:border-navy-800 text-[11px] text-slate-400 text-center">
+            Every registered account has its own private, isolated research workspace.
+          </p>
         </div>
       </div>
     </div>

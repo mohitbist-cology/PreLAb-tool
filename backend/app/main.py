@@ -23,7 +23,7 @@ from app.routers import (
     sex_id,
     subjects,
 )
-from app.seed import seed_builtin_assays, seed_demo_users_and_project
+from app.seed import seed_builtin_assays
 
 
 @asynccontextmanager
@@ -32,7 +32,6 @@ async def lifespan(_app: FastAPI):
     db = SessionLocal()
     try:
         seed_builtin_assays(db)
-        seed_demo_users_and_project(db)
     finally:
         db.close()
     yield

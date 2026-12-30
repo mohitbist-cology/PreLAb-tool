@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import os
 import secrets
 from datetime import datetime, timedelta, timezone
 
@@ -20,7 +21,7 @@ from app.schemas import (
     UserOut,
     UserRegisterRequest,
 )
-from app.security import create_access_token, get_current_user, hash_password, verify_password
+from app.security import DEMO_EMAILS, create_access_token, get_current_user, hash_password, verify_password
 from app.services.email_service import is_smtp_configured, send_otp_email
 
 router = APIRouter(prefix="/auth", tags=["Authentication & RBAC"])
@@ -73,6 +74,11 @@ def register_user(payload: UserRegisterRequest, db: Session = Depends(get_db)):
 @router.post("/login", response_model=AuthResponse)
 def login_user(payload: UserLoginRequest, db: Session = Depends(get_db)):
     email_norm = payload.email.strip().lower()
+    if email_norm in DEMO_EMAILS and os.getenv("ENABLE_DEMO_ACCOUNTS", "false").lower() != "true":
+        raise HTTPException(
+            status_code=403,
+            detail="Demo accounts are disabled. Please register your own account to continue.",
+        )
     user = db.query(User).filter(User.email == email_norm, User.is_active.is_(True)).first()
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid email or password.")

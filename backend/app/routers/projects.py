@@ -174,6 +174,10 @@ def create_project(
 
 @router.post("/seed-demo", response_model=ProjectOut)
 def ensure_demo_project(db: Session = Depends(get_db), current_user: User = Depends(require_roles("PI", "Researcher"))):
+    import os
+
+    if os.getenv("ENABLE_DEMO_ACCOUNTS", "false").lower() != "true":
+        raise HTTPException(status_code=403, detail="Demo project seeding is disabled.")
     project = seed_demo_users_and_project(db)
     return ProjectOut.model_validate(project)
 
