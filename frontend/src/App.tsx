@@ -4,7 +4,7 @@ import { Layout } from './components/Layout';
 import { AuthPage } from './pages/AuthPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { ProjectsPage } from './pages/ProjectsPage';
-import { SubjectsPage } from './pages/SubjectsPage';
+import { GroupsAnimalsPage } from './pages/GroupsAnimalsPage';
 import { BodyWeightsPage } from './pages/BodyWeightsPage';
 import { SexIdentifierPage } from './pages/SexIdentifierPage';
 import { RandomizationPage } from './pages/RandomizationPage';
@@ -30,7 +30,7 @@ const AppShell: React.FC = () => {
   const pages: Record<string, React.ReactNode> = {
     overview: <OverviewPage />,
     projects: <ProjectsPage />,
-    subjects: <SubjectsPage />,
+    subjects: <GroupsAnimalsPage />,
     weights: <BodyWeightsPage />,
     'sex-id': <SexIdentifierPage />,
     randomization: <RandomizationPage />,

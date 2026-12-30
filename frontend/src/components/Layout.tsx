@@ -27,7 +27,7 @@ import { Badge } from './ui';
 const NAV_ITEMS: { id: NavRoute; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'projects', label: 'Research Projects', icon: FolderKanban },
-  { id: 'subjects', label: 'Subject Manager', icon: Users },
+  { id: 'subjects', label: 'Groups & Animals', icon: Users },
   { id: 'weights', label: 'Body Weights', icon: Scale },
   { id: 'sex-id', label: 'Sex Identifier', icon: Camera },
   { id: 'randomization', label: 'Randomization & Blinding', icon: Shuffle },
@@ -40,7 +40,7 @@ const NAV_ITEMS: { id: NavRoute; label: string; icon: React.ComponentType<{ clas
 
 const MOBILE_TABS: { id: NavRoute; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'overview', label: 'Home', icon: LayoutDashboard },
-  { id: 'subjects', label: 'Animals', icon: Users },
+  { id: 'subjects', label: 'Groups', icon: Users },
   { id: 'weights', label: 'Weights', icon: Scale },
   { id: 'dosing', label: 'Dose', icon: FlaskConical },
   { id: 'behavior', label: 'Arena', icon: Timer },

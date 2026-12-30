@@ -514,7 +514,7 @@ export const SexIdentifierPage: React.FC = () => {
               </div>
 
               <Button className="w-full" onClick={handleSaveToSubject} disabled={!canEdit || !selectedSubjectId || saving}>
-                <CheckCircle2 className="w-4 h-4" /> {saving ? 'Saving…' : 'Confirm & Save to Subject Manager'}
+                <CheckCircle2 className="w-4 h-4" /> {saving ? 'Saving…' : 'Confirm & Save to Groups & Animals'}
               </Button>
               {!canEdit && <p className="text-[11px] text-slate-500">Only PI or Researcher roles can update animal sex records.</p>}
             </div>

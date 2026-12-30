@@ -281,7 +281,7 @@ export const BodyWeightsPage: React.FC = () => {
           <EmptyState
             icon={<Scale className="w-5 h-5" />}
             title="No animals registered yet"
-            description="Add animals in Subject Manager or via Create Group Dose Plan to start tracking daily and weekly body weights."
+            description="Add animals in Groups & Animals or via Create Group Dose Plan to start tracking daily and weekly body weights."
           />
         ) : (
           <div className="overflow-x-auto">

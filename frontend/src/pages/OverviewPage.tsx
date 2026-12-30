@@ -204,7 +204,7 @@ export const OverviewPage: React.FC = () => {
       <Card title="Integrated Preclinical Workflow" subtitle="Jump straight into each linked research module">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {[
-            { id: 'subjects', title: '1. Subject Manager', desc: 'Enroll animals, bulk import CSV/Excel, and track clinical observations.' },
+            { id: 'subjects', title: '1. Groups & Animals', desc: 'Organize experimental groups and add animals (sex, cage, weight) inside each group.' },
             { id: 'weights', title: '2. Body Weight Tracker', desc: 'Daily & weekly weigh-ins with trend charts and % change alerts.' },
             { id: 'dosing', title: '3. Extract Dose Calculator', desc: 'Direct std dose × weight calculation, group plans & C₁V₁=C₂V₂ dilutions.' },
             { id: 'behavior', title: '4. Behavioral Arena', desc: 'Live multi-timer observation with long/wide scientific exports.' },

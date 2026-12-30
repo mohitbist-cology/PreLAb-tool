@@ -152,7 +152,7 @@ export const RandomizationPage: React.FC = () => {
         <EmptyState
           icon={<Lock className="w-5 h-5" />}
           title="No randomization runs yet"
-          description="Register animals in Subject Manager and execute a seeded randomization above to generate blinded codes and encrypted keys."
+          description="Register animals in Groups & Animals and execute a seeded randomization above to generate blinded codes and encrypted keys."
         />
       ) : (
         <>

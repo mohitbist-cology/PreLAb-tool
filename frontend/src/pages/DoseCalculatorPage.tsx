@@ -602,7 +602,7 @@ export const DoseCalculatorPage: React.FC = () => {
 
                 {s.animal_doses.length === 0 ? (
                   <div className="p-4 rounded-lg bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-700 text-xs text-amber-900 dark:text-amber-200">
-                    No animals are assigned to <strong>{p.group_name}</strong> yet — add animal body weights in <strong>Subject Manager</strong> or click <strong>New Group Dose Plan</strong> to enter individual body weights directly.
+                    No animals are assigned to <strong>{p.group_name}</strong> yet — add animal body weights in <strong>Groups & Animals</strong> or click <strong>New Group Dose Plan</strong> to enter individual body weights directly.
                   </div>
                 ) : (
                   <div className="overflow-x-auto">
@@ -692,7 +692,7 @@ export const DoseCalculatorPage: React.FC = () => {
                 placeholder="e.g., 180, 195, 200, 210, 205, 190 (comma-separated — auto-creates animals in this group)"
               />
               <p className="text-[11px] text-slate-500 mt-1">
-                Calculates each animal's exact dose using <strong>Drug (mg) = Std Dose (mg/kg) × Body Weight (kg)</strong>. Leave blank if animals are already added in Subject Manager.
+                Calculates each animal's exact dose using <strong>Drug (mg) = Std Dose (mg/kg) × Body Weight (kg)</strong>. Leave blank if animals are already added in Groups & Animals.
               </p>
             </div>
             <div><FieldLabel>Preparation Overage (%)</FieldLabel><Input type="number" step="any" min="0" max="200" value={planForm.overage_percent} onChange={(e) => setPlanForm({ ...planForm, overage_percent: e.target.value })} /></div>
