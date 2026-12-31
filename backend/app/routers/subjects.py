@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from datetime import date, datetime, timezone
 from typing import Any
 
@@ -26,6 +27,22 @@ from app.services.dosing import calculate_dose_plan_summary
 from app.services.reports import build_subject_template_xlsx, make_csv_bytes
 
 router = APIRouter(prefix="/subjects", tags=["Subject Manager"])
+
+
+def _natural_key(text: str) -> list[int | str]:
+    return [int(tok) if tok.isdigit() else tok.lower() for tok in re.split(r"(\d+)", text or "")]
+
+
+def _sort_subjects_by_group_order(subjects: list[Subject], is_observer: bool = False) -> list[Subject]:
+    if is_observer:
+        return sorted(subjects, key=lambda s: _natural_key(s.blinded_code or s.animal_id))
+    return sorted(
+        subjects,
+        key=lambda s: (
+            (0, s.group.sort_order, s.group.id) if s.group is not None else (1, 999999, 999999),
+            _natural_key(s.animal_id),
+        ),
+    )
 
 
 def _serialize_subject(s: Subject, role: str) -> dict[str, Any]:
@@ -141,12 +158,12 @@ def list_subjects(
     current_user: User = Depends(get_current_user),
 ):
     get_owned_project_or_404(db, project_id, current_user)
-    rows = (
+    rows = _sort_subjects_by_group_order(
         db.query(Subject)
         .options(joinedload(Subject.group))
         .filter(Subject.project_id == project_id)
-        .order_by(Subject.animal_id.asc())
-        .all()
+        .all(),
+        is_observer=(current_user.role == "Observer"),
     )
     return [_serialize_subject(s, current_user.role) for s in rows]
 
@@ -435,12 +452,12 @@ def list_project_weights(
 ):
     get_owned_project_or_404(db, project_id, current_user)
     is_obs = current_user.role == "Observer"
-    subjects = (
+    subjects = _sort_subjects_by_group_order(
         db.query(Subject)
         .options(joinedload(Subject.group))
         .filter(Subject.project_id == project_id)
-        .order_by(Subject.animal_id.asc())
-        .all()
+        .all(),
+        is_observer=is_obs,
     )
     # Single batch query for ALL weight records (eliminates N+1 cross-region DB latency!)
     subj_ids = [s.id for s in subjects]

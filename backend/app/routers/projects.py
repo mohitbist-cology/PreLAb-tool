@@ -75,7 +75,7 @@ def dashboard_overview(
     safety_alerts = dose_q.filter(DosePlan.approval_status == "NOT APPROVED FOR ADMINISTRATION").count()
 
     # Group distribution chart data
-    groups = grp_q.order_by(ExperimentalGroup.sort_order.asc()).all()
+    groups = grp_q.order_by(ExperimentalGroup.sort_order.asc(), ExperimentalGroup.id.asc()).all()
     subjects = subj_q.all()
     group_counts = []
     for g in groups:
@@ -257,7 +257,7 @@ def add_group(
     current_user: User = Depends(require_roles("PI", "Researcher")),
 ):
     project = get_owned_project_or_404(db, project_id, current_user)
-    sort_order = len(project.groups)
+    sort_order = max((g.sort_order for g in project.groups), default=-1) + 1
     grp = ExperimentalGroup(
         project_id=project_id,
         name=payload.name.strip(),

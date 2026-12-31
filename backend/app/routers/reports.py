@@ -19,6 +19,7 @@ from app.models import (
     Subject,
     User,
 )
+from app.routers.subjects import _sort_subjects_by_group_order
 from app.security import accessible_projects_query, get_current_user, get_owned_project_or_404, require_roles
 from app.services.reports import build_consolidated_study_pdf, build_generic_xlsx, make_csv_bytes
 
@@ -84,8 +85,11 @@ def export_subjects_csv(
     current_user: User = Depends(get_current_user),
 ):
     get_owned_project_or_404(db, project_id, current_user)
-    rows_db = db.query(Subject).filter(Subject.project_id == project_id).order_by(Subject.animal_id.asc()).all()
     is_obs = current_user.role == "Observer"
+    rows_db = _sort_subjects_by_group_order(
+        db.query(Subject).filter(Subject.project_id == project_id).all(),
+        is_observer=is_obs,
+    )
     headers = [
         "animal_id", "blinded_code", "species", "strain", "sex", "age_value", "age_unit",
         "baseline_weight_g", "latest_weight_g", "cage_number", "group_or_blinded_code",
@@ -305,7 +309,10 @@ def export_subjects_xlsx(
 
     get_owned_project_or_404(db, project_id, current_user)
     is_obs = current_user.role == "Observer"
-    rows_db = db.query(Subject).filter(Subject.project_id == project_id).order_by(Subject.animal_id.asc()).all()
+    rows_db = _sort_subjects_by_group_order(
+        db.query(Subject).filter(Subject.project_id == project_id).all(),
+        is_observer=is_obs,
+    )
     subj_map = {s.id: s for s in rows_db}
     subj_rows = [
         [
@@ -362,7 +369,10 @@ def export_weights_xlsx(
 
     get_owned_project_or_404(db, project_id, current_user)
     is_obs = current_user.role == "Observer"
-    subjects = db.query(Subject).filter(Subject.project_id == project_id).order_by(Subject.animal_id.asc()).all()
+    subjects = _sort_subjects_by_group_order(
+        db.query(Subject).filter(Subject.project_id == project_id).all(),
+        is_observer=is_obs,
+    )
     sids = [s.id for s in subjects]
     recs = (
         db.query(BodyWeightRecord)
@@ -426,9 +436,18 @@ def export_all_doses_xlsx(
 
     get_owned_project_or_404(db, project_id, current_user)
     is_obs = current_user.role == "Observer"
-    plans = db.query(DosePlan).filter(DosePlan.project_id == project_id).order_by(DosePlan.group_id.asc()).all()
-    all_animals = db.query(Subject).filter(Subject.project_id == project_id).all()
     groups_map = {g.id: g for g in db.query(ExperimentalGroup).filter(ExperimentalGroup.project_id == project_id).all()}
+    plans = sorted(
+        db.query(DosePlan).filter(DosePlan.project_id == project_id).all(),
+        key=lambda p: (
+            (groups_map[p.group_id].sort_order, groups_map[p.group_id].id) if p.group_id in groups_map else (999999, 999999),
+            p.id,
+        ),
+    )
+    all_animals = _sort_subjects_by_group_order(
+        db.query(Subject).filter(Subject.project_id == project_id).all(),
+        is_observer=is_obs,
+    )
 
     summary_rows = []
     animal_rows = []
@@ -515,8 +534,11 @@ def export_consolidated_study_xlsx(
 
     project = get_owned_project_or_404(db, project_id, current_user)
     is_obs = current_user.role == "Observer"
-    groups = db.query(ExperimentalGroup).filter(ExperimentalGroup.project_id == project_id).order_by(ExperimentalGroup.sort_order.asc()).all()
-    subjects = db.query(Subject).filter(Subject.project_id == project_id).order_by(Subject.animal_id.asc()).all()
+    groups = db.query(ExperimentalGroup).filter(ExperimentalGroup.project_id == project_id).order_by(ExperimentalGroup.sort_order.asc(), ExperimentalGroup.id.asc()).all()
+    subjects = _sort_subjects_by_group_order(
+        db.query(Subject).filter(Subject.project_id == project_id).all(),
+        is_observer=is_obs,
+    )
     sids = [s.id for s in subjects]
     weights = db.query(BodyWeightRecord).filter(BodyWeightRecord.subject_id.in_(sids)).order_by(BodyWeightRecord.recorded_at.asc()).all() if sids else []
     plans = db.query(DosePlan).filter(DosePlan.project_id == project_id).all()

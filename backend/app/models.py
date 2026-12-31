@@ -61,7 +61,11 @@ class Project(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
 
     owner: Mapped[User | None] = relationship(back_populates="projects")
-    groups: Mapped[list["ExperimentalGroup"]] = relationship(back_populates="project", cascade="all, delete-orphan")
+    groups: Mapped[list["ExperimentalGroup"]] = relationship(
+        back_populates="project",
+        cascade="all, delete-orphan",
+        order_by="ExperimentalGroup.sort_order, ExperimentalGroup.id",
+    )
     subjects: Mapped[list["Subject"]] = relationship(back_populates="project", cascade="all, delete-orphan")
     sample_size_calculations: Mapped[list["SampleSizeCalculation"]] = relationship(back_populates="project", cascade="all, delete-orphan")
     randomization_runs: Mapped[list["RandomizationRun"]] = relationship(back_populates="project", cascade="all, delete-orphan")

@@ -357,3 +357,36 @@ def test_tab_excel_exports_and_isolation(client):
         resp_obs = client.get(url, headers=obs_h)
         assert resp_obs.status_code == 200, f"Observer blocked on {url}"
     assert client.get(f"/api/v1/reports/audit/xlsx?project_id={pid}", headers=obs_h).status_code == 403
+
+
+def test_body_weights_preserve_group_creation_order(client):
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={"email": "grporder@lab.test", "full_name": "Order User", "password": "password123", "role": "Researcher"},
+    )
+    assert reg.status_code == 201
+    h = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+    proj = client.post(
+        "/api/v1/projects",
+        headers=h,
+        json={
+            "title": "Group Order Study",
+            "pi_name": "Dr. Order",
+            "groups": [
+                {"name": "Normal Control", "code": "NC", "target_sample_size": 2},
+                {"name": "Negative Control", "code": "-VE", "target_sample_size": 2},
+                {"name": "Treatment 1", "code": "T1", "target_sample_size": 2},
+            ],
+        },
+    ).json()
+    pid = proj["id"]
+    g_nc, g_neg, g_t1 = proj["groups"][0]["id"], proj["groups"][1]["id"], proj["groups"][2]["id"]
+    for aid, gid in [("-VE-01", g_neg), ("T1-01", g_t1), ("NC-01", g_nc), ("NC-02", g_nc), ("-VE-02", g_neg)]:
+        assert client.post(
+            f"/api/v1/subjects/project/{pid}",
+            headers=h,
+            json={"animal_id": aid, "species": "Rat", "strain": "Wistar", "sex": "Male", "baseline_weight_g": 150.0, "group_id": gid},
+        ).status_code == 201
+
+    weights = client.get(f"/api/v1/subjects/project/{pid}/weights", headers=h).json()
+    assert [w["animal_id"] for w in weights] == ["NC-01", "NC-02", "-VE-01", "-VE-02", "T1-01"]
