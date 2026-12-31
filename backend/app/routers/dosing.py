@@ -5,7 +5,8 @@ from sqlalchemy.orm import Session
 
 from app.audit import record_audit
 from app.database import get_db
-from app.models import DosePlan, ExperimentalGroup, Project, Subject, User
+from app.models import BodyWeightRecord, DosePlan, ExperimentalGroup, Project, Subject, User
+from app.routers.subjects import _natural_key
 from app.schemas import DilutionRequest, DosePlanCreate, UnitConvertRequest
 from app.security import get_current_user, get_owned_project_or_404, require_roles
 from app.services.dosing import calculate_dilution_c1v1, calculate_dose_plan_summary, convert_unit
@@ -14,13 +15,29 @@ from app.services.reports import build_dosing_worksheet_pdf, build_dosing_worksh
 router = APIRouter(prefix="/doses", tags=["Dose Calculation Engine"])
 
 
-def _compute_plan_payload(db: Session, plan: DosePlan, role: str) -> dict:
-    animals = (
-        db.query(Subject)
-        .filter(Subject.project_id == plan.project_id, Subject.group_id == plan.group_id)
-        .order_by(Subject.animal_id.asc())
+def _fetch_weight_history(db: Session, subject_ids: list[int]) -> dict[int, list[tuple[str, float]]]:
+    if not subject_ids:
+        return {}
+    recs = (
+        db.query(BodyWeightRecord.subject_id, BodyWeightRecord.recorded_at, BodyWeightRecord.weight_g)
+        .filter(BodyWeightRecord.subject_id.in_(subject_ids))
+        .order_by(BodyWeightRecord.recorded_at.asc())
         .all()
     )
+    out: dict[int, list[tuple[str, float]]] = {}
+    for sid, rec_at, wt_g in recs:
+        out.setdefault(sid, []).append((rec_at.strftime("%Y-%m-%d"), float(wt_g)))
+    return out
+
+
+def _compute_plan_payload(db: Session, plan: DosePlan, role: str) -> dict:
+    animals = sorted(
+        db.query(Subject)
+        .filter(Subject.project_id == plan.project_id, Subject.group_id == plan.group_id)
+        .all(),
+        key=lambda s: _natural_key(s.blinded_code or s.animal_id) if role == "Observer" else _natural_key(s.animal_id),
+    )
+    wh_map = _fetch_weight_history(db, [s.id for s in animals])
     summary = calculate_dose_plan_summary(
         animals=[
             {
@@ -46,6 +63,7 @@ def _compute_plan_payload(db: Session, plan: DosePlan, role: str) -> dict:
         overage_percent=plan.overage_percent,
         route=plan.route,
         vehicle_type=plan.vehicle_type,
+        weight_history_by_subject=wh_map,
     )
     # Keep persisted status synced with live body weights
     if plan.approval_status != summary["approval_status"]:
@@ -224,8 +242,22 @@ def list_dose_plans(
     if not plans:
         return []
 
-    # Batch-fetch all subjects and groups once (avoids N+1 remote DB roundtrips!)
-    all_animals = db.query(Subject).filter(Subject.project_id == project_id).order_by(Subject.animal_id.asc()).all()
+    # Batch-fetch all subjects, weight history, and groups once (avoids N+1 remote DB roundtrips!)
+    groups_map = {
+        g.id: g for g in db.query(ExperimentalGroup).filter(ExperimentalGroup.project_id == project_id).all()
+    }
+    plans = sorted(
+        plans,
+        key=lambda p: (
+            (groups_map[p.group_id].sort_order, groups_map[p.group_id].id) if p.group_id in groups_map else (999999, 999999),
+            p.id,
+        ),
+    )
+    all_animals = sorted(
+        db.query(Subject).filter(Subject.project_id == project_id).all(),
+        key=lambda s: _natural_key(s.blinded_code or s.animal_id) if current_user.role == "Observer" else _natural_key(s.animal_id),
+    )
+    wh_map = _fetch_weight_history(db, [s.id for s in all_animals])
     animals_by_group: dict[int, list[dict]] = {}
     for s in all_animals:
         if s.group_id is None:
@@ -240,9 +272,6 @@ def list_dose_plans(
             "is_dropped_out": s.is_dropped_out,
             "is_deceased": s.is_deceased,
         })
-    groups_map = {
-        g.id: g for g in db.query(ExperimentalGroup).filter(ExperimentalGroup.project_id == project_id).all()
-    }
 
     dirty = False
     results = []
@@ -260,6 +289,7 @@ def list_dose_plans(
             overage_percent=plan.overage_percent,
             route=plan.route,
             vehicle_type=plan.vehicle_type,
+            weight_history_by_subject=wh_map,
         )
         if plan.approval_status != summary["approval_status"]:
             plan.approval_status = summary["approval_status"]

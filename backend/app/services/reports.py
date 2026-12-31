@@ -129,8 +129,9 @@ def build_dosing_worksheet_xlsx(
         "Cage",
         "Body Weight (g)",
         "Body Weight (kg)",
-        "Dose (mg)",
-        "Dose (µg)",
+        "Dose / Admin (mg)",
+        "Total Drug Today / Animal (mg)",
+        "Cumulative Actual / Animal (mg)",
         "Admin Volume (mL)",
         "Admin Volume (µL)",
         "Max Allowed (mL)",
@@ -143,7 +144,7 @@ def build_dosing_worksheet_xlsx(
     _style_excel_header(ws, header_row, len(headers))
 
     for item in summary["animal_doses"]:
-        status_txt = "EXCEEDS LIMIT" if item["exceeds_limit"] else "OK"
+        status_txt = "Dose-Only" if summary.get("dose_only_mode") else ("EXCEEDS LIMIT" if item["exceeds_limit"] else "OK")
         ws.append([
             item["animal_id"],
             item.get("blinded_code") or "—",
@@ -151,7 +152,8 @@ def build_dosing_worksheet_xlsx(
             item["body_weight_g"],
             item["body_weight_kg"],
             item["drug_dose_mg"],
-            item["drug_dose_ug"],
+            item.get("drug_today_mg", item["drug_dose_mg"]),
+            item.get("drug_cumulative_mg", item["drug_dose_mg"]),
             item["admin_volume_ml"],
             item["admin_volume_ul"],
             item["max_allowable_volume_ml"],
@@ -163,15 +165,17 @@ def build_dosing_worksheet_xlsx(
             r_idx = ws.max_row
             for c in range(1, len(headers) + 1):
                 ws.cell(row=r_idx, column=c).fill = PatternFill(start_color=DANGER_BG, end_color=DANGER_BG, fill_type="solid")
-                ws.cell(row=r_idx, column=c).font = Font(color=DANGER_TXT, bold=(c == 12))
+                ws.cell(row=r_idx, column=c).font = Font(color=DANGER_TXT, bold=(c == 13))
 
     totals = summary["totals"]
     ws.append([])
     ws.append(["Group Totals (Without Overage)", "Value", "With Overage", f"{summary['overage_percent']}%"])
     _style_excel_header(ws, ws.max_row, 4)
+    ws.append(["Total Drug Today / Group (mg)", totals["drug_per_day_mg"], "mg", totals["drug_per_day_with_overage_mg"]])
+    ws.append(["Avg Drug Today / Animal (mg)", totals.get("drug_today_avg_per_animal_mg", 0), "mg", ""])
+    ws.append([f"Total Cumulative / Group ({totals.get('logged_weigh_in_days', 1)} weigh-in day(s))", totals.get("drug_cumulative_group_mg", totals["drug_per_day_mg"]), "mg", totals.get("drug_cumulative_group_with_overage_mg", totals["drug_per_day_with_overage_mg"])])
     ws.append(["Drug per Administration (mg)", totals["drug_per_admin_mg"], "mg", totals["drug_per_admin_with_overage_mg"]])
-    ws.append(["Drug per Day (mg)", totals["drug_per_day_mg"], "mg", totals["drug_per_day_with_overage_mg"]])
-    ws.append(["Total Study Drug (mg)", totals["drug_total_study_mg"], "mg", totals["drug_total_study_with_overage_mg"]])
+    ws.append(["Est. Total Study Drug (mg)", totals["drug_total_study_mg"], "mg", totals["drug_total_study_with_overage_mg"]])
     ws.append(["Volume per Administration (mL)", totals["volume_per_admin_ml"], "mL", totals["volume_per_admin_with_overage_ml"]])
     ws.append(["Total Study Volume (mL)", totals["volume_total_study_ml"], "mL", totals["volume_total_study_with_overage_ml"]])
 

@@ -815,23 +815,33 @@ export const DoseCalculatorPage: React.FC = () => {
                   </div>
                 )}
 
-                <div className={`grid grid-cols-2 ${isDoseOnly ? 'sm:grid-cols-3' : 'sm:grid-cols-4'} gap-3 mb-4 text-xs`}>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4 text-xs">
                   <div className="p-3 rounded-lg bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-800">
-                    <div className="text-slate-500">Per Admin (Base / +{s.overage_percent}%)</div>
-                    <div className="font-bold text-navy-900 dark:text-white mt-0.5 tabular-nums">{s.totals.drug_per_admin_mg} / {s.totals.drug_per_admin_with_overage_mg} mg</div>
+                    <div className="text-slate-500">Total Drug Today / Group (Base / +{s.overage_percent}%)</div>
+                    <div className="font-bold text-teal-700 dark:text-teal-300 mt-0.5 tabular-nums">{s.totals.drug_per_day_mg} / {s.totals.drug_per_day_with_overage_mg} mg</div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">{s.active_animal_count} animal(s) × {s.frequency_per_day}×/day</div>
                   </div>
                   <div className="p-3 rounded-lg bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-800">
-                    <div className="text-slate-500">Per Day (Base / +{s.overage_percent}%)</div>
-                    <div className="font-bold text-navy-900 dark:text-white mt-0.5 tabular-nums">{s.totals.drug_per_day_mg} / {s.totals.drug_per_day_with_overage_mg} mg</div>
+                    <div className="text-slate-500">Avg Drug Today / Animal</div>
+                    <div className="font-bold text-navy-900 dark:text-white mt-0.5 tabular-nums">{s.totals.drug_today_avg_per_animal_mg ?? (s.active_animal_count ? (s.totals.drug_per_day_mg / s.active_animal_count).toFixed(4) : '0')} mg</div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">Live from latest body weights</div>
                   </div>
                   <div className="p-3 rounded-lg bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-800">
-                    <div className="text-slate-500">Total Study Drug (+Overage)</div>
-                    <div className="font-bold text-teal-700 dark:text-teal-300 mt-0.5 tabular-nums">{s.totals.drug_total_study_mg} / {s.totals.drug_total_study_with_overage_mg} mg</div>
+                    <div className="text-slate-500">Total Drug / Group (Logged Weights)</div>
+                    <div className="font-bold text-teal-700 dark:text-teal-300 mt-0.5 tabular-nums">{s.totals.drug_cumulative_group_mg ?? s.totals.drug_per_day_mg} / {s.totals.drug_cumulative_group_with_overage_mg ?? s.totals.drug_per_day_with_overage_mg} mg</div>
+                    <div className="text-[10px] text-slate-400 mt-0.5">Actual sum across {s.totals.logged_weigh_in_days ?? 1} weigh-in day(s)</div>
                   </div>
-                  {!isDoseOnly && (
+                  {isDoseOnly ? (
+                    <div className="p-3 rounded-lg bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-800">
+                      <div className="text-slate-500">Est. Study Total ({s.duration_days}d, +{s.overage_percent}%)</div>
+                      <div className="font-bold text-navy-900 dark:text-white mt-0.5 tabular-nums">{s.totals.drug_total_study_mg} / {s.totals.drug_total_study_with_overage_mg} mg</div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">If current weights stay constant</div>
+                    </div>
+                  ) : (
                     <div className="p-3 rounded-lg bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-800">
                       <div className="text-slate-500">Formulation Vol / Admin (+Overage)</div>
                       <div className="font-bold text-navy-900 dark:text-white mt-0.5 tabular-nums">{s.totals.volume_per_admin_ml} / {s.totals.volume_per_admin_with_overage_ml} mL</div>
+                      <div className="text-[10px] text-slate-400 mt-0.5">Est. {s.duration_days}d drug: {s.totals.drug_total_study_mg} mg</div>
                     </div>
                   )}
                 </div>
@@ -845,30 +855,37 @@ export const DoseCalculatorPage: React.FC = () => {
                     <table className="w-full text-xs">
                       <thead>
                         <tr className="text-left border-b border-slate-200 dark:border-navy-700 text-slate-500">
-                          <th className="py-2 pr-3">Animal ID</th>
-                          <th className="py-2 pr-3">Blinded Code</th>
-                          <th className="py-2 pr-3">BW (g)</th>
-                          <th className="py-2 pr-3">BW (kg)</th>
-                          <th className="py-2 pr-3">Drug (mg)</th>
+                          <th className="py-2 pr-3 whitespace-nowrap">Animal ID</th>
+                          <th className="py-2 pr-3 whitespace-nowrap">Blinded Code</th>
+                          <th className="py-2 pr-3 whitespace-nowrap">BW (g)</th>
+                          <th className="py-2 pr-3 whitespace-nowrap">BW (kg)</th>
+                          <th className="py-2 pr-3 whitespace-nowrap">Total Drug Today / Animal</th>
+                          <th className="py-2 pr-3 whitespace-nowrap">Cumulative / Animal</th>
                           {!isDoseOnly && (
                             <>
-                              <th className="py-2 pr-3">Volume (mL)</th>
-                              <th className="py-2 pr-3">Volume (µL)</th>
-                              <th className="py-2 pr-3">Max Allowed (mL)</th>
-                              <th className="py-2">Status</th>
+                              <th className="py-2 pr-3 whitespace-nowrap">Volume (mL)</th>
+                              <th className="py-2 pr-3 whitespace-nowrap">Volume (µL)</th>
+                              <th className="py-2 pr-3 whitespace-nowrap">Max Allowed (mL)</th>
+                              <th className="py-2 whitespace-nowrap">Status</th>
                             </>
                           )}
-                          {isDoseOnly && <th className="py-2">Calculation</th>}
+                          {isDoseOnly && <th className="py-2 whitespace-nowrap">Calculation</th>}
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-navy-800 tabular-nums">
                         {s.animal_doses.map((r: any) => (
                           <tr key={r.animal_id} className={r.exceeds_limit ? 'bg-red-50/70 dark:bg-red-950/30 font-semibold text-red-800 dark:text-red-300' : ''}>
-                            <td className="py-2 pr-3">{r.animal_id}</td>
+                            <td className="py-2 pr-3 font-medium whitespace-nowrap">{r.animal_id}</td>
                             <td className="py-2 pr-3 font-mono text-[11px]">{r.blinded_code || '—'}</td>
                             <td className="py-2 pr-3">{r.body_weight_g.toFixed(1)}</td>
                             <td className="py-2 pr-3">{r.body_weight_kg.toFixed(4)}</td>
-                            <td className="py-2 pr-3 font-semibold text-teal-700 dark:text-teal-300">{r.drug_dose_mg.toFixed(4)} mg</td>
+                            <td className="py-2 pr-3 font-semibold text-teal-700 dark:text-teal-300 whitespace-nowrap">
+                              {Number(r.drug_today_mg ?? r.drug_dose_mg).toFixed(4)} mg
+                            </td>
+                            <td className="py-2 pr-3 text-slate-700 dark:text-slate-200 whitespace-nowrap">
+                              {Number(r.drug_cumulative_mg ?? r.drug_dose_mg).toFixed(4)} mg
+                              {r.logged_days > 0 && <span className="text-[10px] text-slate-400 ml-1">({r.logged_days}d)</span>}
+                            </td>
                             {!isDoseOnly && (
                               <>
                                 <td className="py-2 pr-3">{r.admin_volume_ml.toFixed(4)}</td>
@@ -880,13 +897,39 @@ export const DoseCalculatorPage: React.FC = () => {
                               </>
                             )}
                             {isDoseOnly && (
-                              <td className="py-2 font-mono text-[11px] text-slate-500">
-                                {s.dose_mg_per_kg} mg/kg × {r.body_weight_kg.toFixed(4)} kg = {r.drug_dose_mg.toFixed(4)} mg
+                              <td className="py-2 font-mono text-[11px] text-slate-500 whitespace-nowrap">
+                                {s.dose_mg_per_kg} mg/kg × {r.body_weight_kg.toFixed(4)} kg{s.frequency_per_day > 1 ? ` × ${s.frequency_per_day}` : ''} = {Number(r.drug_today_mg ?? r.drug_dose_mg).toFixed(4)} mg
                               </td>
                             )}
                           </tr>
                         ))}
                       </tbody>
+                      <tfoot>
+                        <tr className="border-t-2 border-teal-600/40 bg-teal-50/70 dark:bg-teal-950/40 font-bold text-navy-900 dark:text-white tabular-nums">
+                          <td className="py-2.5 pr-3 whitespace-nowrap" colSpan={2}>
+                            Total / Group ({s.active_animal_count} animals)
+                          </td>
+                          <td className="py-2.5 pr-3">{Number(s.totals.total_body_weight_g ?? 0).toFixed(1)}</td>
+                          <td className="py-2.5 pr-3">{Number(s.totals.total_body_weight_kg ?? 0).toFixed(4)}</td>
+                          <td className="py-2.5 pr-3 text-teal-700 dark:text-teal-300 whitespace-nowrap">
+                            {Number(s.totals.drug_per_day_mg).toFixed(4)} mg
+                          </td>
+                          <td className="py-2.5 pr-3 whitespace-nowrap">
+                            {Number(s.totals.drug_cumulative_group_mg ?? s.totals.drug_per_day_mg).toFixed(4)} mg
+                          </td>
+                          {!isDoseOnly && (
+                            <>
+                              <td className="py-2.5 pr-3">{Number(s.totals.volume_per_admin_ml).toFixed(4)}</td>
+                              <td className="py-2.5 pr-3" colSpan={3}></td>
+                            </>
+                          )}
+                          {isDoseOnly && (
+                            <td className="py-2.5 font-normal text-[11px] text-slate-500 dark:text-slate-400">
+                              Auto-updates when body weights change in Body Weights tab
+                            </td>
+                          )}
+                        </tr>
+                      </tfoot>
                     </table>
                   </div>
                 )}

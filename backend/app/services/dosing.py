@@ -114,6 +114,7 @@ def calculate_dose_plan_summary(
     overage_percent: float = 0.0,
     route: str = "Oral (p.o.)",
     vehicle_type: str = "0.9% Normal Saline",
+    weight_history_by_subject: dict[int, list[tuple[str, float]]] | None = None,
 ) -> dict[str, Any]:
     if prescribed_dose < 0:
         raise ValueError("Prescribed dose cannot be negative.")
@@ -135,6 +136,9 @@ def calculate_dose_plan_summary(
     flagged_animals = []
     total_drug_per_admin_mg = 0.0
     total_vol_per_admin_ml = 0.0
+    total_bw_g = 0.0
+    total_cumulative_mg = 0.0
+    all_logged_dates: set[str] = set()
 
     for a in animals:
         if a.get("is_dropped_out") or a.get("is_deceased"):
@@ -144,6 +148,23 @@ def calculate_dose_plan_summary(
             raise ValueError(f"Animal {a.get('animal_id')} has an invalid body weight ({bw_g} g).")
         bw_kg = bw_g / 1000.0
         drug_mg = bw_kg * dose_mg_per_kg
+        drug_today_animal_mg = drug_mg * frequency_per_day
+
+        # Cumulative actual drug for this animal using latest recorded weight per unique weigh-in date
+        sid = a.get("id")
+        hist = weight_history_by_subject.get(sid, []) if (weight_history_by_subject and sid is not None) else []
+        if hist:
+            latest_by_date: dict[str, float] = {}
+            for d_str, w_val in hist:
+                if w_val > 0:
+                    latest_by_date[d_str] = float(w_val)
+                    all_logged_dates.add(d_str)
+            cum_animal_mg = sum((w / 1000.0) * dose_mg_per_kg * frequency_per_day for w in latest_by_date.values())
+            logged_days = len(latest_by_date)
+        else:
+            cum_animal_mg = drug_today_animal_mg
+            logged_days = 1 if sid is not None else 0
+
         if dose_only_mode:
             vol_ml = 0.0
             vol_ul = 0.0
@@ -155,11 +176,13 @@ def calculate_dose_plan_summary(
             max_vol_ml = bw_kg * max_volume_ml_per_kg
             exceeds = vol_ml > (max_vol_ml + 1e-9)
 
+        total_bw_g += bw_g
         total_drug_per_admin_mg += drug_mg
         total_vol_per_admin_ml += vol_ml
+        total_cumulative_mg += cum_animal_mg
 
         item = {
-            "subject_id": a.get("id"),
+            "subject_id": sid,
             "animal_id": a["animal_id"],
             "blinded_code": a.get("blinded_code"),
             "cage_number": a.get("cage_number"),
@@ -167,6 +190,9 @@ def calculate_dose_plan_summary(
             "body_weight_g": round(bw_g, 2),
             "body_weight_kg": round(bw_kg, 4),
             "drug_dose_mg": round(drug_mg, 4),
+            "drug_today_mg": round(drug_today_animal_mg, 4),
+            "drug_cumulative_mg": round(cum_animal_mg, 4),
+            "logged_days": logged_days,
             "drug_dose_ug": round(drug_mg * 1000.0, 2),
             "admin_volume_ml": round(vol_ml, 4),
             "admin_volume_ul": round(vol_ul, 2),
@@ -218,10 +244,16 @@ def calculate_dose_plan_summary(
         "active_animal_count": len(rows),
         "animal_doses": rows,
         "totals": {
+            "total_body_weight_g": round(total_bw_g, 2),
+            "total_body_weight_kg": round(total_bw_g / 1000.0, 4),
             "drug_per_admin_mg": round(total_drug_per_admin_mg, 4),
             "drug_per_admin_with_overage_mg": round(total_drug_per_admin_mg * overage_factor, 4),
             "drug_per_day_mg": round(total_drug_per_day_mg, 4),
             "drug_per_day_with_overage_mg": round(total_drug_per_day_mg * overage_factor, 4),
+            "drug_today_avg_per_animal_mg": round(total_drug_per_day_mg / len(rows), 4) if rows else 0.0,
+            "drug_cumulative_group_mg": round(total_cumulative_mg, 4),
+            "drug_cumulative_group_with_overage_mg": round(total_cumulative_mg * overage_factor, 4),
+            "logged_weigh_in_days": len(all_logged_dates),
             "drug_total_study_mg": round(total_drug_study_mg, 4),
             "drug_total_study_with_overage_mg": round(total_drug_study_mg * overage_factor, 4),
             "volume_per_admin_ml": round(total_vol_per_admin_ml, 4),
