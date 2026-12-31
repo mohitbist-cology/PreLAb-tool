@@ -86,6 +86,7 @@ export const AuthPage: React.FC = () => {
             <div>
               <h1 className="text-xl font-bold tracking-tight">PreLab Toolkit</h1>
               <p className="text-xs text-teal-300">Preclinical Research Management System</p>
+              <p className="text-[11px] text-slate-400 mt-0.5">by Mohit Bisht</p>
             </div>
           </div>
 
@@ -129,6 +130,7 @@ export const AuthPage: React.FC = () => {
             <div>
               <div className="font-bold text-navy-900 dark:text-white leading-tight">PreLab Toolkit</div>
               <div className="text-[11px] text-teal-700 dark:text-teal-300 leading-tight">Preclinical Research Management System</div>
+              <div className="text-[10px] text-slate-400 leading-tight mt-0.5">by Mohit Bisht</div>
             </div>
           </div>
 
