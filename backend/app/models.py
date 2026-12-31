@@ -378,3 +378,18 @@ class EvaluationRecord(Base):
 
     project: Mapped[Project] = relationship(back_populates="evaluation_records")
     subject: Mapped[Subject] = relationship()
+
+
+class UndoEntry(Base):
+    __tablename__ = "undo_entries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    project_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    tab: Mapped[str] = mapped_column(String(48), nullable=False)
+    label: Mapped[str] = mapped_column(String(255), nullable=False)
+    action_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    snapshot_json: Mapped[dict] = mapped_column(JSON, nullable=False)
+    is_undone: Mapped[bool] = mapped_column(Boolean, default=False, index=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, index=True, nullable=False)
+    undone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

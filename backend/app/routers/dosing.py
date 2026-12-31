@@ -11,6 +11,7 @@ from app.schemas import DilutionRequest, DosePlanCreate, UnitConvertRequest
 from app.security import get_current_user, get_owned_project_or_404, require_roles
 from app.services.dosing import calculate_dilution_c1v1, calculate_dose_plan_summary, convert_unit
 from app.services.reports import build_dosing_worksheet_pdf, build_dosing_worksheet_xlsx
+from app.services.undo import record_undo, serialize_dose_plan
 
 router = APIRouter(prefix="/doses", tags=["Dose Calculation Engine"])
 
@@ -338,6 +339,7 @@ def create_or_update_dose_plan(
         raise HTTPException(status_code=404, detail="Experimental group not found in this project.")
 
     # Optional: allow researcher to enter individual animal body weights right while creating the group dose plan
+    manual_subject_ids: list[int] = []
     if payload.manual_weights_g:
         project = db.query(Project).filter(Project.id == payload.project_id).first()
         existing_in_grp = db.query(Subject).filter(Subject.project_id == payload.project_id, Subject.group_id == payload.group_id).count()
@@ -366,6 +368,7 @@ def create_or_update_dose_plan(
             )
             db.add(subj)
             db.flush()
+            manual_subject_ids.append(subj.id)
             db.add(BodyWeightRecord(subject_id=subj.id, weight_g=float(wt), recorded_by_id=current_user.id, notes="Initial weight from Group Dose Plan"))
 
     conc_val = float(payload.concentration) if (payload.concentration is not None and payload.concentration > 0) else 0.0
@@ -391,6 +394,15 @@ def create_or_update_dose_plan(
     out = _compute_plan_payload(db, plan, current_user.role)
     plan.approval_status = out["summary"]["approval_status"]
 
+    record_undo(
+        db,
+        user=current_user,
+        project_id=plan.project_id,
+        tab="dosing",
+        label=f"Created dose plan '{plan.drug_name}' ({group.code})",
+        action_type="dose_plan_created",
+        snapshot={"plan_id": plan.id, "manual_subject_ids": manual_subject_ids},
+    )
     record_audit(
         db,
         action="DOSE_PLAN_CREATED",
@@ -424,11 +436,22 @@ def update_dose_plan(
     get_owned_project_or_404(db, plan.project_id, current_user)
     data = payload.model_dump(exclude={"manual_weights_g"})
     data["concentration"] = float(data["concentration"]) if (data.get("concentration") is not None and data["concentration"] > 0) else 0.0
+    prev_plan = {k: getattr(plan, k) for k in data.keys()}
+    prev_plan["approval_status"] = plan.approval_status
     for k, v in data.items():
         setattr(plan, k, v)
     plan.updated_by_id = current_user.id
     out = _compute_plan_payload(db, plan, current_user.role)
     plan.approval_status = out["summary"]["approval_status"]
+    record_undo(
+        db,
+        user=current_user,
+        project_id=plan.project_id,
+        tab="dosing",
+        label=f"Updated dose plan '{plan.drug_name}'",
+        action_type="dose_plan_updated",
+        snapshot={"plan_id": plan.id, "prev": prev_plan},
+    )
     record_audit(
         db,
         action="DOSE_PLAN_UPDATED",
@@ -453,6 +476,15 @@ def delete_dose_plan(
         raise HTTPException(status_code=404, detail="Dose plan not found.")
     get_owned_project_or_404(db, plan.project_id, current_user)
     pid, drug = plan.project_id, plan.drug_name
+    record_undo(
+        db,
+        user=current_user,
+        project_id=pid,
+        tab="dosing",
+        label=f"Deleted dose plan '{drug}'",
+        action_type="dose_plan_deleted",
+        snapshot={"plan": serialize_dose_plan(plan)},
+    )
     db.delete(plan)
     record_audit(
         db,

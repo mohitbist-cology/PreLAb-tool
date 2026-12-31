@@ -21,6 +21,7 @@ from app.schemas import BehavioralAssayCreate, BehavioralEventAmendRequest, Beha
 from app.security import accessible_projects_query, get_current_user, get_owned_project_or_404, require_roles
 from app.services.behavior import summarize_session_events
 from app.services.reports import build_behavioral_export_xlsx, make_csv_bytes
+from app.services.undo import record_undo
 
 router = APIRouter(prefix="/behavior", tags=["Behavioral Arena"])
 
@@ -76,6 +77,15 @@ def create_custom_assay(
     )
     db.add(assay)
     db.flush()
+    record_undo(
+        db,
+        user=current_user,
+        project_id=payload.project_id,
+        tab="behavior",
+        label=f"Created assay '{assay.name}'",
+        action_type="behavioral_assay_created",
+        snapshot={"assay_id": assay.id},
+    )
     record_audit(
         db,
         action="BEHAVIORAL_ASSAY_CREATED",
@@ -156,6 +166,15 @@ def save_session(
             )
         )
 
+    record_undo(
+        db,
+        user=current_user,
+        project_id=payload.project_id,
+        tab="behavior",
+        label=f"Saved session {code}",
+        action_type="behavioral_session_saved",
+        snapshot={"session_id": sess.id},
+    )
     record_audit(
         db,
         action="BEHAVIORAL_SESSION_SAVED",
@@ -272,6 +291,12 @@ def amend_event(
         "duration_sec": ev.duration_sec,
         "is_deleted": ev.is_deleted,
     }
+    prev_full = {
+        **prev_state,
+        "is_original": ev.is_original,
+        "correction_note": ev.correction_note,
+    }
+    prev_session_status = sess.status
     if payload.start_time_sec is not None:
         ev.start_time_sec = round(payload.start_time_sec, 3)
     if payload.end_time_sec is not None:
@@ -291,15 +316,15 @@ def amend_event(
         "duration_sec": ev.duration_sec,
         "is_deleted": ev.is_deleted,
     }
-    db.add(
-        BehavioralEventRevision(
-            event_id=ev.id,
-            previous_payload_json=prev_state,
-            new_payload_json=new_state,
-            reason=payload.reason,
-            revised_by_id=current_user.id,
-        )
+    rev = BehavioralEventRevision(
+        event_id=ev.id,
+        previous_payload_json=prev_state,
+        new_payload_json=new_state,
+        reason=payload.reason,
+        revised_by_id=current_user.id,
     )
+    db.add(rev)
+    db.flush()
     sess.status = "amended"
     all_evs = [
         {
@@ -313,6 +338,20 @@ def amend_event(
         for e in sess.events
     ]
     sess.summary_json = summarize_session_events(all_evs, sess.elapsed_sec or sess.duration_sec)
+    record_undo(
+        db,
+        user=current_user,
+        project_id=sess.project_id,
+        tab="behavior",
+        label=f"Amended event in {sess.session_code}",
+        action_type="behavioral_event_amended",
+        snapshot={
+            "event_id": ev.id,
+            "prev": prev_full,
+            "prev_session_status": prev_session_status,
+            "revision_id": rev.id,
+        },
+    )
     record_audit(
         db,
         action="BEHAVIORAL_EVENT_AMENDED",

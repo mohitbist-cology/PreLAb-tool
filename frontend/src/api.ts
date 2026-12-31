@@ -1,5 +1,12 @@
 const API_BASE = '/api/v1';
 
+type MutationListener = (path: string, method: string) => void;
+let mutationListener: MutationListener | null = null;
+
+export function setMutationListener(fn: MutationListener | null) {
+  mutationListener = fn;
+}
+
 export function getStoredToken(): string | null {
   return localStorage.getItem('prelab_token');
 }
@@ -46,8 +53,19 @@ export async function apiFetch<T = any>(
     throw new ApiError(msg, res.status);
   }
 
-  if (res.status === 204) return undefined as T;
-  return res.json();
+  if (res.status === 204) {
+    const method = (options.method || 'GET').toUpperCase();
+    if (mutationListener && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+      mutationListener(path, method);
+    }
+    return undefined as T;
+  }
+  const data = await res.json();
+  const method = (options.method || 'GET').toUpperCase();
+  if (mutationListener && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+    mutationListener(path, method);
+  }
+  return data;
 }
 
 export async function apiDownload(path: string, fallbackFilename: string): Promise<void> {

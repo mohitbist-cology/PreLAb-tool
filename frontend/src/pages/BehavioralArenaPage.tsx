@@ -48,7 +48,7 @@ function playBeep(freq = 660, durationMs = 70) {
 }
 
 export const BehavioralArenaPage: React.FC = () => {
-  const { activeProject, user, toast } = useApp();
+  const { activeProject, user, toast, dataVersion, setLocalUndo } = useApp();
   const [assays, setAssays] = useState<BehavioralAssay[]>([]);
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [sessions, setSessions] = useState<any[]>([]);
@@ -103,7 +103,23 @@ export const BehavioralArenaPage: React.FC = () => {
 
   useEffect(() => {
     loadMeta();
-  }, [activeProject?.id]);
+  }, [activeProject?.id, dataVersion]);
+
+  // Register live in-memory event undo with the single global topbar Undo button
+  useEffect(() => {
+    if (events.length > 0 && (status === 'running' || status === 'paused' || status === 'stopped')) {
+      const last = events[events.length - 1];
+      setLocalUndo({
+        label: `Last arena event (${last.event_label})`,
+        undo: () => {
+          setEvents((prev) => prev.slice(0, -1));
+        },
+      });
+    } else {
+      setLocalUndo(null);
+    }
+    return () => setLocalUndo(null);
+  }, [events.length, status, setLocalUndo]);
 
   // Recover unsaved session from localStorage
   useEffect(() => {

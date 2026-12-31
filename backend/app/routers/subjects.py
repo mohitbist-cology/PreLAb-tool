@@ -25,6 +25,7 @@ from app.schemas import BodyWeightCreate, ObservationCreate, SubjectCreate, Subj
 from app.security import get_current_user, get_owned_project_or_404, require_roles
 from app.services.dosing import calculate_dose_plan_summary
 from app.services.reports import build_subject_template_xlsx, make_csv_bytes
+from app.services.undo import record_undo, serialize_subject
 
 router = APIRouter(prefix="/subjects", tags=["Subject Manager"])
 
@@ -211,6 +212,15 @@ def create_subject(
         )
     )
     _refresh_dose_plan_status(db, project_id, payload.group_id)
+    record_undo(
+        db,
+        user=current_user,
+        project_id=project_id,
+        tab="subjects",
+        label=f"Added animal '{subj.animal_id}'",
+        action_type="subject_created",
+        snapshot={"subject_id": subj.id, "group_id": subj.group_id},
+    )
     record_audit(
         db,
         action="SUBJECT_CREATED",
@@ -248,6 +258,11 @@ def update_subject(
             raise HTTPException(status_code=409, detail=f"Duplicate Animal ID '{new_id}' already exists.")
         changes["animal_id"] = new_id
 
+    prev_fields = {}
+    for k in changes.keys():
+        cv = getattr(subj, k, None)
+        prev_fields[k] = cv.isoformat() if hasattr(cv, "isoformat") else cv
+    prev_fields["treatment_status"] = subj.treatment_status
     for k, v in changes.items():
         setattr(subj, k, v)
     if subj.is_deceased:
@@ -256,6 +271,15 @@ def update_subject(
         subj.treatment_status = "Dropped Out"
 
     _refresh_dose_plan_status(db, subj.project_id, subj.group_id)
+    record_undo(
+        db,
+        user=current_user,
+        project_id=subj.project_id,
+        tab="subjects",
+        label=f"Edited animal '{subj.animal_id}'",
+        action_type="subject_updated",
+        snapshot={"subject_id": subj.id, "prev": prev_fields},
+    )
     record_audit(
         db,
         action="SUBJECT_UPDATED",
@@ -281,6 +305,36 @@ def delete_subject(
         raise HTTPException(status_code=404, detail="Animal not found.")
     get_owned_project_or_404(db, subj.project_id, current_user)
     pid, aid, gid = subj.project_id, subj.animal_id, subj.group_id
+    subj_snap = serialize_subject(subj)
+    w_snaps = [
+        {
+            "weight_g": w.weight_g,
+            "recorded_at": w.recorded_at.isoformat() if w.recorded_at else None,
+            "recorded_by_id": w.recorded_by_id,
+            "notes": w.notes,
+        }
+        for w in db.query(BodyWeightRecord).filter(BodyWeightRecord.subject_id == subj.id).all()
+    ]
+    o_snaps = [
+        {
+            "observation_type": o.observation_type,
+            "severity": o.severity,
+            "description": o.description,
+            "action_taken": o.action_taken,
+            "observed_at": o.observed_at.isoformat() if o.observed_at else None,
+            "recorded_by_id": o.recorded_by_id,
+        }
+        for o in db.query(AnimalObservation).filter(AnimalObservation.subject_id == subj.id).all()
+    ]
+    record_undo(
+        db,
+        user=current_user,
+        project_id=pid,
+        tab="subjects",
+        label=f"Deleted animal '{aid}'",
+        action_type="subject_deleted",
+        snapshot={"subject": subj_snap, "weights": w_snaps, "observations": o_snaps},
+    )
     db.delete(subj)
     db.flush()
     _refresh_dose_plan_status(db, pid, gid)
@@ -335,6 +389,7 @@ async def import_subjects_bulk(
 
     existing_ids = {s.animal_id for s in db.query(Subject).filter(Subject.project_id == project_id).all()}
     imported = 0
+    imported_ids: list[int] = []
     errors = []
 
     for idx, row in enumerate(parsed_rows, start=2):
@@ -395,8 +450,19 @@ async def import_subjects_bulk(
         db.flush()
         db.add(BodyWeightRecord(subject_id=subj.id, weight_g=bw, recorded_by_id=current_user.id, notes="Imported baseline weight"))
         existing_ids.add(aid)
+        imported_ids.append(subj.id)
         imported += 1
 
+    if imported_ids:
+        record_undo(
+            db,
+            user=current_user,
+            project_id=project_id,
+            tab="subjects",
+            label=f"Imported {imported} animal(s)",
+            action_type="subjects_bulk_imported",
+            snapshot={"subject_ids": imported_ids},
+        )
     record_audit(
         db,
         action="SUBJECTS_BULK_IMPORTED",
@@ -428,9 +494,22 @@ def record_body_weight(
         notes=payload.notes,
     )
     db.add(rec)
+    db.flush()
     old_w = subj.latest_weight_g
     subj.latest_weight_g = payload.weight_g
     _refresh_dose_plan_status(db, subj.project_id, subj.group_id)
+    record_undo(
+        db,
+        user=current_user,
+        project_id=subj.project_id,
+        tab="weights",
+        label=f"Logged weight {payload.weight_g:g} g for '{subj.animal_id}'",
+        action_type="weights_batch_recorded",
+        snapshot={
+            "record_ids": [rec.id],
+            "prev_weights": [{"subject_id": subj.id, "prev_latest_weight_g": old_w}],
+        },
+    )
     record_audit(
         db,
         action="BODY_WEIGHT_RECORDED",
@@ -542,6 +621,8 @@ def record_batch_body_weights(
         raise HTTPException(status_code=400, detail="Provide at least one animal body weight entry.")
 
     saved = 0
+    created_rec_ids: list[int] = []
+    prev_weights: list[dict[str, Any]] = []
     touched_groups: set[int] = set()
     for item in entries:
         sid = item.get("subject_id")
@@ -558,16 +639,18 @@ def record_batch_body_weights(
         subj = db.query(Subject).filter(Subject.id == int(sid), Subject.project_id == project_id).first()
         if not subj:
             continue
+        prev_weights.append({"subject_id": subj.id, "prev_latest_weight_g": subj.latest_weight_g})
         note = str(item.get("notes") or "").strip() or notes_default
-        db.add(
-            BodyWeightRecord(
-                subject_id=subj.id,
-                weight_g=wt,
-                recorded_at=recorded_dt,
-                recorded_by_id=current_user.id,
-                notes=note,
-            )
+        wrec = BodyWeightRecord(
+            subject_id=subj.id,
+            weight_g=wt,
+            recorded_at=recorded_dt,
+            recorded_by_id=current_user.id,
+            notes=note,
         )
+        db.add(wrec)
+        db.flush()
+        created_rec_ids.append(wrec.id)
         subj.latest_weight_g = wt
         if subj.group_id:
             touched_groups.add(subj.group_id)
@@ -576,6 +659,16 @@ def record_batch_body_weights(
     for gid in touched_groups:
         _refresh_dose_plan_status(db, project_id, gid)
 
+    if created_rec_ids:
+        record_undo(
+            db,
+            user=current_user,
+            project_id=project_id,
+            tab="weights",
+            label=f"Saved body weights ({saved} animal{'s' if saved != 1 else ''})",
+            action_type="weights_batch_recorded",
+            snapshot={"record_ids": created_rec_ids, "prev_weights": prev_weights},
+        )
     record_audit(
         db,
         action="BODY_WEIGHTS_BATCH_RECORDED",
@@ -649,7 +742,17 @@ def add_observation(
         action_taken=payload.action_taken,
         recorded_by_id=current_user.id,
     )
+    prev_subj = {
+        "is_dropped_out": subj.is_dropped_out,
+        "dropout_reason": subj.dropout_reason,
+        "is_deceased": subj.is_deceased,
+        "mortality_date": subj.mortality_date.isoformat() if subj.mortality_date else None,
+        "mortality_cause": subj.mortality_cause,
+        "health_status": subj.health_status,
+        "treatment_status": subj.treatment_status,
+    }
     db.add(obs)
+    db.flush()
     if payload.observation_type == "dropout":
         subj.is_dropped_out = True
         subj.dropout_reason = payload.description
@@ -664,6 +767,15 @@ def add_observation(
         subj.treatment_status = "Endpoint Review"
 
     _refresh_dose_plan_status(db, subj.project_id, subj.group_id)
+    record_undo(
+        db,
+        user=current_user,
+        project_id=subj.project_id,
+        tab="subjects",
+        label=f"Added {payload.observation_type} note for '{subj.animal_id}'",
+        action_type="observation_added",
+        snapshot={"observation_id": obs.id, "subject_id": subj.id, "prev_subject": prev_subj},
+    )
     record_audit(
         db,
         action=f"OBSERVATION_{payload.observation_type.upper()}",

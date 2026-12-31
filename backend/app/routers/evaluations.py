@@ -18,6 +18,7 @@ from app.services.evaluation_catalog import (
     detect_diseases_from_title,
 )
 from app.services.reports import build_generic_xlsx
+from app.services.undo import record_undo, serialize_eval_record
 
 router = APIRouter(prefix="/evaluations", tags=["Evaluation Parameters"])
 EXCEL_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -325,6 +326,7 @@ def batch_save_evaluation_records(
     }
 
     saved = 0
+    created_ids: list[int] = []
     saved_sids: list[int] = []
     for item in entries:
         sid = item.get("subject_id")
@@ -362,23 +364,24 @@ def batch_save_evaluation_records(
         if val_num is None and val_txt is None and tp_clean is None:
             continue
 
-        db.add(
-            EvaluationRecord(
-                project_id=project_id,
-                subject_id=int(sid),
-                parameter_key=param_key,
-                parameter_label=param_label,
-                unit=unit,
-                recorded_date=rec_date,
-                day_label=day_label,
-                value_numeric=val_num,
-                value_text=val_txt,
-                timepoint_values_json=tp_clean,
-                computed_auc=auc_val,
-                notes=str(item.get("notes") or "").strip() or notes_default,
-                recorded_by_id=current_user.id,
-            )
+        er = EvaluationRecord(
+            project_id=project_id,
+            subject_id=int(sid),
+            parameter_key=param_key,
+            parameter_label=param_label,
+            unit=unit,
+            recorded_date=rec_date,
+            day_label=day_label,
+            value_numeric=val_num,
+            value_text=val_txt,
+            timepoint_values_json=tp_clean,
+            computed_auc=auc_val,
+            notes=str(item.get("notes") or "").strip() or notes_default,
+            recorded_by_id=current_user.id,
         )
+        db.add(er)
+        db.flush()
+        created_ids.append(er.id)
         saved += 1
         saved_sids.append(int(sid))
 
@@ -386,6 +389,16 @@ def batch_save_evaluation_records(
         raise HTTPException(status_code=400, detail="No valid non-empty readings were provided.")
 
     db.flush()
+    prev_homa_rows = [
+        {"id": h.id, "value_numeric": h.value_numeric, "notes": h.notes, "day_label": h.day_label}
+        for h in db.query(EvaluationRecord).filter(
+            EvaluationRecord.project_id == project_id,
+            EvaluationRecord.parameter_key == "homa_ir",
+        ).all()
+    ]
+    prev_homa_ids = {h["id"] for h in prev_homa_rows}
+    prev_params = list(project.evaluation_parameters_json or [])
+
     auto_homa_count = 0
     if _is_fbg_param(param_key, param_label) or _is_insulin_param(param_key, param_label):
         auto_homa_count = _auto_compute_homa_ir(
@@ -396,7 +409,30 @@ def batch_save_evaluation_records(
             target_date=rec_date,
             day_label=day_label,
         )
+        db.flush()
 
+    new_homa_ids = [
+        h[0]
+        for h in db.query(EvaluationRecord.id).filter(
+            EvaluationRecord.project_id == project_id,
+            EvaluationRecord.parameter_key == "homa_ir",
+        ).all()
+        if h[0] not in prev_homa_ids
+    ]
+    all_created = created_ids + new_homa_ids
+    record_undo(
+        db,
+        user=current_user,
+        project_id=project_id,
+        tab="evaluations",
+        label=f"Saved {saved} {param_label} reading(s)",
+        action_type="eval_records_saved",
+        snapshot={
+            "record_ids": all_created,
+            "updated_homa": prev_homa_rows if auto_homa_count > 0 else [],
+            "prev_project_params": prev_params if auto_homa_count > 0 else None,
+        },
+    )
     record_audit(
         db,
         action="EVALUATION_RECORDS_SAVED",
@@ -423,12 +459,43 @@ def recalculate_homa_ir(
 ):
     """Manually trigger HOMA-IR = (FBG [mg/dL] × Fasting Insulin [µIU/mL]) / 405 from all saved FBG & FI data."""
     project = get_owned_project_or_404(db, project_id, current_user)
+    prev_homa_rows = [
+        {"id": h.id, "value_numeric": h.value_numeric, "notes": h.notes, "day_label": h.day_label}
+        for h in db.query(EvaluationRecord).filter(
+            EvaluationRecord.project_id == project_id,
+            EvaluationRecord.parameter_key == "homa_ir",
+        ).all()
+    ]
+    prev_homa_ids = {h["id"] for h in prev_homa_rows}
+    prev_params = list(project.evaluation_parameters_json or [])
     count = _auto_compute_homa_ir(db, project, current_user)
     if count == 0:
         raise HTTPException(
             status_code=400,
             detail="No matched FBG (mg/dL or mmol/L) and Fasting/Serum Insulin (µIU/mL) readings found for the same animal(s) yet.",
         )
+    db.flush()
+    new_homa_ids = [
+        h[0]
+        for h in db.query(EvaluationRecord.id).filter(
+            EvaluationRecord.project_id == project_id,
+            EvaluationRecord.parameter_key == "homa_ir",
+        ).all()
+        if h[0] not in prev_homa_ids
+    ]
+    record_undo(
+        db,
+        user=current_user,
+        project_id=project_id,
+        tab="evaluations",
+        label=f"Calculated HOMA-IR ({count} animal(s))",
+        action_type="eval_records_saved",
+        snapshot={
+            "record_ids": new_homa_ids,
+            "updated_homa": prev_homa_rows,
+            "prev_project_params": prev_params,
+        },
+    )
     record_audit(
         db,
         action="HOMA_IR_AUTO_CALCULATED",
@@ -452,6 +519,15 @@ def delete_evaluation_record(
         raise HTTPException(status_code=404, detail="Evaluation record not found.")
     get_owned_project_or_404(db, rec.project_id, current_user)
     pid, label = rec.project_id, rec.parameter_label
+    record_undo(
+        db,
+        user=current_user,
+        project_id=pid,
+        tab="evaluations",
+        label=f"Deleted '{label}' reading",
+        action_type="eval_record_deleted",
+        snapshot={"record": serialize_eval_record(rec)},
+    )
     db.delete(rec)
     record_audit(
         db,

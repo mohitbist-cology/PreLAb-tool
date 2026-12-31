@@ -6,8 +6,11 @@ from sqlalchemy.orm import Session, selectinload
 from app.audit import record_audit
 from app.database import get_db
 from app.models import (
+    AnimalObservation,
     BehavioralSession,
+    BodyWeightRecord,
     DosePlan,
+    EvaluationRecord,
     ExperimentalGroup,
     Project,
     ProjectTask,
@@ -19,6 +22,7 @@ from app.models import (
 from app.schemas import GroupCreate, GroupOut, GroupUpdate, ProjectCreate, ProjectOut, ProjectUpdate, TaskCreate, TaskOut
 from app.security import accessible_projects_query, get_current_user, get_owned_project_or_404, require_roles
 from app.seed import seed_demo_users_and_project
+from app.services.undo import record_undo, serialize_dose_plan, serialize_eval_record, serialize_group, serialize_subject
 
 router = APIRouter(prefix="/projects", tags=["Research Projects"])
 
@@ -178,6 +182,15 @@ def create_project(
             )
         )
 
+    record_undo(
+        db,
+        user=current_user,
+        project_id=project.id,
+        tab="projects",
+        label=f"Created project '{project.title[:60]}'",
+        action_type="project_created",
+        snapshot={"project_id": project.id},
+    )
     record_audit(
         db,
         action="PROJECT_CREATED",
@@ -217,15 +230,29 @@ def update_project(
 ):
     project = get_owned_project_or_404(db, project_id, current_user)
     changes = payload.model_dump(exclude_unset=True)
+    prev_snapshot: dict = {}
     if "evaluation_parameters" in changes:
+        prev_snapshot["evaluation_parameters_json"] = list(project.evaluation_parameters_json or [])
         raw_params = changes.pop("evaluation_parameters")
         project.evaluation_parameters_json = raw_params if raw_params is not None else []
     if "title" in changes and changes["title"] and "detected_disease" not in changes:
         from app.services.evaluation_catalog import detect_diseases_from_title
+        prev_snapshot["detected_disease"] = project.detected_disease
         matches = detect_diseases_from_title(changes["title"])
         project.detected_disease = matches[0]["id"] if matches else None
     for k, v in changes.items():
+        cur = getattr(project, k, None)
+        prev_snapshot[k] = cur.isoformat() if hasattr(cur, "isoformat") else cur
         setattr(project, k, v)
+    record_undo(
+        db,
+        user=current_user,
+        project_id=project.id,
+        tab="projects",
+        label=f"Updated project '{project.title[:60]}'",
+        action_type="project_updated",
+        snapshot={"project_id": project.id, "prev": prev_snapshot},
+    )
     record_audit(
         db,
         action="PROJECT_UPDATED",
@@ -253,6 +280,85 @@ def delete_project(
             detail="Only the project owner or a PI can delete this project.",
         )
     title = project.title
+    proj_groups = db.query(ExperimentalGroup).filter(ExperimentalGroup.project_id == project_id).all()
+    proj_subjects = db.query(Subject).filter(Subject.project_id == project_id).all()
+    subj_ids = [s.id for s in proj_subjects]
+    proj_weights = (
+        db.query(BodyWeightRecord).filter(BodyWeightRecord.subject_id.in_(subj_ids)).all()
+        if subj_ids
+        else []
+    )
+    proj_obs = (
+        db.query(AnimalObservation).filter(AnimalObservation.subject_id.in_(subj_ids)).all()
+        if subj_ids
+        else []
+    )
+    proj_plans = db.query(DosePlan).filter(DosePlan.project_id == project_id).all()
+    proj_evals = db.query(EvaluationRecord).filter(EvaluationRecord.project_id == project_id).all()
+    proj_tasks = db.query(ProjectTask).filter(ProjectTask.project_id == project_id).all()
+    full_snap = {
+        "project": {
+            "title": project.title,
+            "objectives": project.objectives,
+            "pi_name": project.pi_name,
+            "researcher_name": project.researcher_name,
+            "institution": project.institution,
+            "department": project.department,
+            "iaec_reference": project.iaec_reference,
+            "species_default": project.species_default,
+            "strain_default": project.strain_default,
+            "start_date": project.start_date.isoformat() if project.start_date else None,
+            "end_date": project.end_date.isoformat() if project.end_date else None,
+            "status": project.status,
+            "is_demo": project.is_demo,
+            "detected_disease": project.detected_disease,
+            "evaluation_parameters_json": list(project.evaluation_parameters_json or []),
+        },
+        "groups": [serialize_group(g) for g in proj_groups],
+        "subjects": [serialize_subject(s) for s in proj_subjects],
+        "weights": [
+            {
+                "subject_id": w.subject_id,
+                "weight_g": w.weight_g,
+                "recorded_at": w.recorded_at.isoformat() if w.recorded_at else None,
+                "recorded_by_id": w.recorded_by_id,
+                "notes": w.notes,
+            }
+            for w in proj_weights
+        ],
+        "observations": [
+            {
+                "subject_id": o.subject_id,
+                "observation_type": o.observation_type,
+                "severity": o.severity,
+                "description": o.description,
+                "action_taken": o.action_taken,
+                "observed_at": o.observed_at.isoformat() if o.observed_at else None,
+                "recorded_by_id": o.recorded_by_id,
+            }
+            for o in proj_obs
+        ],
+        "dose_plans": [serialize_dose_plan(dp) for dp in proj_plans],
+        "evaluations": [serialize_eval_record(er) for er in proj_evals],
+        "tasks": [
+            {
+                "title": tk.title,
+                "module": tk.module,
+                "due_date": tk.due_date.isoformat() if tk.due_date else None,
+                "status": tk.status,
+            }
+            for tk in proj_tasks
+        ],
+    }
+    record_undo(
+        db,
+        user=current_user,
+        project_id=None,
+        tab="projects",
+        label=f"Deleted project '{title[:60]}'",
+        action_type="project_deleted",
+        snapshot=full_snap,
+    )
     db.delete(project)
     record_audit(
         db,
@@ -286,6 +392,15 @@ def add_group(
     )
     db.add(grp)
     db.flush()
+    record_undo(
+        db,
+        user=current_user,
+        project_id=project_id,
+        tab="subjects",
+        label=f"Added group '{grp.name}'",
+        action_type="group_added",
+        snapshot={"group_id": grp.id},
+    )
     record_audit(
         db,
         action="GROUP_ADDED",
@@ -321,8 +436,18 @@ def update_group(
         changes["name"] = changes["name"].strip()
     if "code" in changes and changes["code"] is not None:
         changes["code"] = changes["code"].strip().upper()
+    prev_grp = {k: getattr(grp, k) for k in changes.keys()}
     for k, v in changes.items():
         setattr(grp, k, v)
+    record_undo(
+        db,
+        user=current_user,
+        project_id=project_id,
+        tab="subjects",
+        label=f"Updated group '{grp.name}'",
+        action_type="group_updated",
+        snapshot={"group_id": grp.id, "prev": prev_grp},
+    )
     record_audit(
         db,
         action="GROUP_UPDATED",
@@ -352,6 +477,18 @@ def delete_group(
     )
     if not grp:
         raise HTTPException(status_code=404, detail="Experimental group not found.")
+    grp_name = grp.name
+    grp_subjects = [s.id for s in db.query(Subject.id).filter(Subject.group_id == group_id, Subject.project_id == project_id).all()]
+    grp_plans = [serialize_dose_plan(dp) for dp in db.query(DosePlan).filter(DosePlan.group_id == group_id, DosePlan.project_id == project_id).all()]
+    record_undo(
+        db,
+        user=current_user,
+        project_id=project_id,
+        tab="subjects",
+        label=f"Deleted group '{grp_name}'",
+        action_type="group_deleted",
+        snapshot={"group": serialize_group(grp), "subject_ids": grp_subjects, "dose_plans": grp_plans},
+    )
     db.delete(grp)
     record_audit(
         db,
@@ -360,7 +497,7 @@ def delete_group(
         entity_id=group_id,
         project_id=project_id,
         user=current_user,
-        details={"name": grp.name},
+        details={"name": grp_name},
     )
     db.commit()
 
@@ -389,6 +526,16 @@ def create_task(
         status="pending",
     )
     db.add(t)
+    db.flush()
+    record_undo(
+        db,
+        user=current_user,
+        project_id=project_id,
+        tab="overview",
+        label=f"Added task '{t.title[:60]}'",
+        action_type="task_created",
+        snapshot={"task_id": t.id},
+    )
     db.commit()
     db.refresh(t)
     return TaskOut.model_validate(t)
@@ -405,7 +552,17 @@ def toggle_task(
     t = db.query(ProjectTask).filter(ProjectTask.id == task_id, ProjectTask.project_id == project_id).first()
     if not t:
         raise HTTPException(status_code=404, detail="Task not found.")
+    prev_status = t.status
     t.status = "completed" if t.status == "pending" else "pending"
+    record_undo(
+        db,
+        user=current_user,
+        project_id=project_id,
+        tab="overview",
+        label=f"Marked task '{t.title[:50]}' {t.status}",
+        action_type="task_toggled",
+        snapshot={"task_id": t.id, "prev_status": prev_status},
+    )
     db.commit()
     db.refresh(t)
     return TaskOut.model_validate(t)

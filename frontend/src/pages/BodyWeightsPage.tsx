@@ -36,7 +36,7 @@ function getIsoWeekLabel(dateStr: string): string {
 }
 
 export const BodyWeightsPage: React.FC = () => {
-  const { activeProject, user, toast } = useApp();
+  const { activeProject, user, toast, dataVersion } = useApp();
   const [rows, setRows] = useState<WeightRow[]>([]);
   const [viewMode, setViewMode] = useState<'daily' | 'weekly'>('daily');
   const [groupFilter, setGroupFilter] = useState<string>('ALL');
@@ -61,7 +61,7 @@ export const BodyWeightsPage: React.FC = () => {
     setDraftWeights({});
     setGroupFilter('ALL');
     load();
-  }, [activeProject?.id]);
+  }, [activeProject?.id, dataVersion]);
 
   const groupOptions = useMemo(() => {
     const map = new Map<string, { code: string; name: string; color: string }>();

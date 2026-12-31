@@ -18,7 +18,7 @@ import { DashboardOverview } from '../types';
 import { Badge, Button, Card, MetricCard } from '../components/ui';
 
 export const OverviewPage: React.FC = () => {
-  const { activeProject, setRoute, toast } = useApp();
+  const { activeProject, setRoute, toast, dataVersion } = useApp();
   const [data, setData] = useState<DashboardOverview | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -37,7 +37,7 @@ export const OverviewPage: React.FC = () => {
 
   useEffect(() => {
     load();
-  }, [activeProject?.id]);
+  }, [activeProject?.id, dataVersion]);
 
   const toggleTask = async (projectId: number, taskId: number) => {
     try {

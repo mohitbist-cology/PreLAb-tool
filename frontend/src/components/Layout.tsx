@@ -17,6 +17,7 @@ import {
   Shuffle,
   Sun,
   Timer,
+  Undo2,
   Users,
   X,
 } from 'lucide-react';
@@ -65,7 +66,27 @@ const MOBILE_TABS: { id: NavRoute; label: string; icon: React.ComponentType<{ cl
 ];
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const { user, logout, route, setRoute, projects, activeProject, setActiveProjectId, darkMode, toggleDarkMode } = useApp();
+  const {
+    user,
+    logout,
+    route,
+    setRoute,
+    projects,
+    activeProject,
+    setActiveProjectId,
+    darkMode,
+    toggleDarkMode,
+    undoState,
+    undoBusy,
+    localUndoLabel,
+    triggerUndo,
+  } = useApp();
+  const canUndo = Boolean(localUndoLabel || undoState.available);
+  const undoTooltip = localUndoLabel
+    ? `Undo: ${localUndoLabel} (Ctrl+Z)`
+    : undoState.available && undoState.entry
+    ? `Undo: ${undoState.entry.label} (${undoState.stack_count} left • Ctrl+Z)`
+    : 'Nothing to undo yet';
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -225,6 +246,26 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 Blinded View Active
               </Badge>
             )}
+            <button
+              type="button"
+              onClick={triggerUndo}
+              disabled={!canUndo || undoBusy}
+              title={undoTooltip}
+              aria-label={undoTooltip}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                canUndo && !undoBusy
+                  ? 'border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-900/30 text-teal-800 dark:text-teal-200 hover:bg-teal-100 dark:hover:bg-teal-900/50 cursor-pointer'
+                  : 'border-slate-200 dark:border-navy-700 bg-slate-50 dark:bg-navy-950 text-slate-400 dark:text-slate-500 cursor-not-allowed opacity-70'
+              }`}
+            >
+              <Undo2 className={`w-3.5 h-3.5 shrink-0 ${undoBusy ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">{undoBusy ? 'Undoing...' : 'Undo'}</span>
+              {canUndo && !localUndoLabel && undoState.stack_count > 0 && (
+                <span className="hidden md:inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-teal-600 text-white text-[10px] font-semibold">
+                  {undoState.stack_count}
+                </span>
+              )}
+            </button>
             <button
               onClick={toggleDarkMode}
               className="p-2 rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-navy-800"

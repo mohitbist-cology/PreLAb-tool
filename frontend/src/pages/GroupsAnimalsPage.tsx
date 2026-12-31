@@ -16,7 +16,7 @@ import { Subject } from '../types';
 import { Badge, Button, Card, ColorPickerField, EmptyState, FieldLabel, Input, Modal, Select, Textarea } from '../components/ui';
 
 export const GroupsAnimalsPage: React.FC = () => {
-  const { activeProject, refreshProjects, user, toast } = useApp();
+  const { activeProject, refreshProjects, user, toast, dataVersion } = useApp();
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [search, setSearch] = useState('');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -74,7 +74,7 @@ export const GroupsAnimalsPage: React.FC = () => {
       next['UNASSIGNED'] = true;
       setExpanded(next);
     }
-  }, [activeProject?.id]);
+  }, [activeProject?.id, dataVersion]);
 
   const filteredSubjects = useMemo(() => {
     const q = search.trim().toLowerCase();

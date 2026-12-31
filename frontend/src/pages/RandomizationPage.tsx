@@ -6,7 +6,7 @@ import { useApp } from '../context/AppContext';
 import { Badge, Button, Card, EmptyState, FieldLabel, Input, Modal, Select } from '../components/ui';
 
 export const RandomizationPage: React.FC = () => {
-  const { activeProject, refreshProjects, user, toast } = useApp();
+  const { activeProject, refreshProjects, user, toast, dataVersion } = useApp();
   const [runs, setRuns] = useState<any[]>([]);
   const [selectedRunId, setSelectedRunId] = useState<number | null>(null);
   const [form, setForm] = useState({
@@ -40,7 +40,7 @@ export const RandomizationPage: React.FC = () => {
   useEffect(() => {
     setDecodedKey(null);
     load();
-  }, [activeProject?.id]);
+  }, [activeProject?.id, dataVersion]);
 
   const activeRun = runs.find((r) => r.id === selectedRunId) ?? runs[0] ?? null;
 

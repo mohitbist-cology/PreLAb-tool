@@ -24,6 +24,7 @@ from app.routers import (
     sample_size,
     sex_id,
     subjects,
+    undo,
 )
 from app.seed import seed_builtin_assays
 
@@ -104,6 +105,7 @@ for router in (
     audit.router,
     sex_id.router,
     evaluations.router,
+    undo.router,
 ):
     app.include_router(router, prefix=settings.API_V1_PREFIX)
 

@@ -38,7 +38,7 @@ const REFERENCE_GUIDE = [
 ];
 
 export const SexIdentifierPage: React.FC = () => {
-  const { activeProject, user, toast } = useApp();
+  const { activeProject, user, toast, dataVersion } = useApp();
   const [aiStatus, setAiStatus] = useState<{ ai_configured: boolean; model?: string | null; message?: string } | null>(null);
   const [species, setSpecies] = useState<'Rat' | 'Mouse'>('Rat');
   const [ageStage, setAgeStage] = useState<'Pup (Neonatal)' | 'Weanling (3–4 wks)' | 'Adult'>('Adult');
@@ -86,7 +86,7 @@ export const SexIdentifierPage: React.FC = () => {
     apiFetch<Subject[]>(`/subjects/project/${activeProject.id}`)
       .then(setSubjects)
       .catch(() => setSubjects([]));
-  }, [activeProject?.id]);
+  }, [activeProject?.id, dataVersion]);
 
   // Cleanup camera on unmount
   useEffect(() => {

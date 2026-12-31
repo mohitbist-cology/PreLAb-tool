@@ -1,11 +1,29 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { apiFetch, getStoredToken, setStoredToken } from '../api';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { apiFetch, getStoredToken, setMutationListener, setStoredToken } from '../api';
 import { NavRoute, Project, User } from '../types';
 
 interface Toast {
   id: number;
   message: string;
   tone: 'success' | 'error' | 'info';
+}
+
+export interface UndoState {
+  available: boolean;
+  stack_count: number;
+  entry: {
+    id: number;
+    tab: string;
+    label: string;
+    project_id: number | null;
+    action_type: string;
+    created_at: string;
+  } | null;
+}
+
+export interface LocalUndoHandler {
+  label: string;
+  undo: () => void;
 }
 
 interface AppContextValue {
@@ -30,6 +48,13 @@ interface AppContextValue {
   darkMode: boolean;
   toggleDarkMode: () => void;
   toast: (message: string, tone?: 'success' | 'error' | 'info') => void;
+  undoState: UndoState;
+  undoBusy: boolean;
+  localUndoLabel: string | null;
+  triggerUndo: () => Promise<void>;
+  refreshUndoState: () => Promise<void>;
+  setLocalUndo: (handler: LocalUndoHandler | null) => void;
+  dataVersion: number;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -45,6 +70,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [route, setRoute] = useState<NavRoute>('overview');
   const [darkMode, setDarkMode] = useState<boolean>(() => localStorage.getItem('prelab_theme') === 'dark');
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [undoState, setUndoState] = useState<UndoState>({ available: false, stack_count: 0, entry: null });
+  const [undoBusy, setUndoBusy] = useState(false);
+  const [dataVersion, setDataVersion] = useState(0);
+  const localUndoRef = useRef<LocalUndoHandler | null>(null);
+  const [localUndoLabel, setLocalUndoLabel] = useState<string | null>(null);
+
+  const setLocalUndo = useCallback((handler: LocalUndoHandler | null) => {
+    localUndoRef.current = handler;
+    setLocalUndoLabel(handler ? handler.label : null);
+  }, []);
+
+  const refreshUndoState = useCallback(async () => {
+    if (!getStoredToken()) {
+      setUndoState({ available: false, stack_count: 0, entry: null });
+      return;
+    }
+    try {
+      const state = await apiFetch<UndoState>('/undo/latest');
+      setUndoState(state);
+    } catch {
+      // ignore transient network errors
+    }
+  }, []);
 
   const toast = useCallback((message: string, tone: 'success' | 'error' | 'info' = 'info') => {
     const id = Date.now() + Math.random();
@@ -93,6 +141,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const me = await apiFetch<User>('/auth/me');
         setUser(me);
         await refreshProjects();
+        await refreshUndoState();
       } catch {
         setStoredToken(null);
       } finally {
@@ -100,7 +149,72 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     };
     init();
-  }, [refreshProjects]);
+  }, [refreshProjects, refreshUndoState]);
+
+  // Automatically refresh the global Undo button after any mutating API call
+  useEffect(() => {
+    setMutationListener((path) => {
+      if (path.startsWith('/auth') || path.startsWith('/undo') || path.includes('/quick-calculate') || path.includes('/dilution') || path.includes('/convert-unit') || path.includes('/sex-id/analyze')) {
+        return;
+      }
+      refreshUndoState();
+    });
+    return () => setMutationListener(null);
+  }, [refreshUndoState]);
+
+  const triggerUndo = useCallback(async () => {
+    if (undoBusy) return;
+    // If active page registered a live in-memory undo (e.g., last event tapped in Behavioral Arena), run it first
+    if (localUndoRef.current) {
+      const lbl = localUndoRef.current.label;
+      localUndoRef.current.undo();
+      toast(`Undone: ${lbl}`, 'info');
+      return;
+    }
+    if (!undoState.available) {
+      toast('Nothing to undo yet.', 'info');
+      return;
+    }
+    setUndoBusy(true);
+    try {
+      const res = await apiFetch<{ ok: boolean; tab: string; label: string; project_id: number | null; message: string }>(
+        '/undo/pop',
+        { method: 'POST' }
+      );
+      toast(res.message || `Undone: ${res.label}`, 'success');
+      await refreshProjects();
+      if (res.project_id) {
+        setActiveProjectIdState(res.project_id);
+        localStorage.setItem('prelab_active_project_id', String(res.project_id));
+      }
+      setDataVersion((v) => v + 1);
+      window.dispatchEvent(new CustomEvent('prelab:data-changed', { detail: res }));
+      await refreshUndoState();
+    } catch (err: any) {
+      toast(err?.message || 'Could not undo last action.', 'error');
+      await refreshUndoState();
+    } finally {
+      setUndoBusy(false);
+    }
+  }, [undoBusy, undoState.available, refreshProjects, refreshUndoState, toast]);
+
+  // Global Ctrl+Z / Cmd+Z shortcut (skipped while typing inside form inputs so native text undo works)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        const tag = (document.activeElement?.tagName || '').toLowerCase();
+        if (tag === 'input' || tag === 'textarea' || tag === 'select' || (document.activeElement as HTMLElement | null)?.isContentEditable) {
+          return;
+        }
+        if (user && (localUndoRef.current || undoState.available)) {
+          e.preventDefault();
+          triggerUndo();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [user, undoState.available, triggerUndo]);
 
   const login = async (email: string, password: string) => {
     localStorage.removeItem('prelab_active_project_id');
@@ -113,6 +227,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setStoredToken(data.access_token);
     setUser(data.user);
     await refreshProjects();
+    await refreshUndoState();
     toast(`Signed in as ${data.user.full_name}`, 'success');
   };
 
@@ -134,6 +249,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setStoredToken(data.access_token);
     setUser(data.user);
     await refreshProjects();
+    await refreshUndoState();
     toast('Account created successfully', 'success');
   };
 
@@ -143,6 +259,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUser(null);
     setProjects([]);
     setActiveProjectIdState(null);
+    setUndoState({ available: false, stack_count: 0, entry: null });
+    setLocalUndo(null);
     setRoute('overview');
   };
 
@@ -165,6 +283,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         darkMode,
         toggleDarkMode,
         toast,
+        undoState,
+        undoBusy,
+        localUndoLabel,
+        triggerUndo,
+        refreshUndoState,
+        setLocalUndo,
+        dataVersion,
       }}
     >
       {children}

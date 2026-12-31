@@ -109,7 +109,7 @@ interface BatchPlanRow {
 }
 
 export const DoseCalculatorPage: React.FC = () => {
-  const { activeProject, user, toast } = useApp();
+  const { activeProject, user, toast, dataVersion } = useApp();
   const [plans, setPlans] = useState<any[]>([]);
   const [openCreate, setOpenCreate] = useState(false);
 
@@ -297,7 +297,7 @@ export const DoseCalculatorPage: React.FC = () => {
     if (activeProject?.groups?.length && !planForm.group_id) {
       setPlanForm((f) => ({ ...f, group_id: String(activeProject.groups[0].id) }));
     }
-  }, [activeProject?.id]);
+  }, [activeProject?.id, dataVersion]);
 
   const runQuick = async (overrides?: { showVehicle?: boolean; mode?: 'vehicle' | 'concentration' }) => {
     setQuickErr(null);

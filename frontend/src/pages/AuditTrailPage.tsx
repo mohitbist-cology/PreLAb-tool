@@ -5,7 +5,7 @@ import { useApp } from '../context/AppContext';
 import { Badge, Button, Card, Input } from '../components/ui';
 
 export const AuditTrailPage: React.FC = () => {
-  const { activeProject, user, toast } = useApp();
+  const { activeProject, user, toast, dataVersion } = useApp();
   const [logs, setLogs] = useState<any[]>([]);
   const [filter, setFilter] = useState('');
 
@@ -23,7 +23,7 @@ export const AuditTrailPage: React.FC = () => {
 
   useEffect(() => {
     load();
-  }, [activeProject?.id]);
+  }, [activeProject?.id, dataVersion]);
 
   return (
     <div className="space-y-6">

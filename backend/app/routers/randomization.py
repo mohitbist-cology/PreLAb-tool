@@ -17,6 +17,7 @@ from app.schemas import RandomizationRunRequest, UnblindRequest
 from app.security import decrypt_master_key, encrypt_master_key, get_current_user, get_owned_project_or_404, require_roles
 from app.services.randomization import run_randomization
 from app.services.reports import build_cage_cards_pdf, build_generic_xlsx, make_csv_bytes
+from app.services.undo import record_undo
 
 router = APIRouter(prefix="/randomization", tags=["Randomization & Blinding"])
 
@@ -106,6 +107,11 @@ def execute_randomization(
     db.flush()
 
     subj_by_id = {s.id: s for s in subjects}
+    prev_groups_snap = [{"id": g.id, "blinded_code": g.blinded_code} for g in groups]
+    prev_subjects_snap = [
+        {"id": s.id, "group_id": s.group_id, "blinded_code": s.blinded_code}
+        for s in subjects
+    ]
     for gid, bcode in blinded_group_codes.items():
         grp_by_id[gid].blinded_code = bcode
 
@@ -124,6 +130,19 @@ def execute_randomization(
         subj_by_id[a["subject_id"]].group_id = a["actual_group_id"]
         subj_by_id[a["subject_id"]].blinded_code = a["blinded_animal_code"]
 
+    record_undo(
+        db,
+        user=current_user,
+        project_id=project.id,
+        tab="randomization",
+        label=f"Ran randomization '{run.name}'",
+        action_type="randomization_executed",
+        snapshot={
+            "run_id": run.id,
+            "prev_groups": prev_groups_snap,
+            "prev_subjects": prev_subjects_snap,
+        },
+    )
     record_audit(
         db,
         action="RANDOMIZATION_EXECUTED",

@@ -66,7 +66,7 @@ function calcOgttAuc(tps: number[], vals: Record<string, string>): number | null
 }
 
 export const EvaluationParametersPage: React.FC = () => {
-  const { activeProject, refreshProjects, setRoute, user, toast } = useApp();
+  const { activeProject, refreshProjects, setRoute, user, toast, dataVersion } = useApp();
   const [data, setData] = useState<EvalPayload | null>(null);
   const [selectedKey, setSelectedKey] = useState<string>('');
   const [recordedDate, setRecordedDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
@@ -112,7 +112,7 @@ export const EvaluationParametersPage: React.FC = () => {
     setOgttDraft({});
     setGroupFilter('ALL');
     load();
-  }, [activeProject?.id]);
+  }, [activeProject?.id, dataVersion]);
 
   const activeParam = useMemo(
     () => data?.parameters.find((p) => p.key === selectedKey) ?? data?.parameters[0] ?? null,
