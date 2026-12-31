@@ -472,9 +472,27 @@ def test_disease_detection_and_evaluation_parameters(client):
         },
     ).status_code == 201
 
+    # Save Fasting Insulin (FI) -> verifies HOMA-IR auto-calculated = (95.5 * 16.2) / 405 = 3.82
+    ins_resp = client.post(
+        f"/api/v1/evaluations/project/{pid}/records/batch",
+        headers=h1,
+        json={
+            "parameter_key": "serum_insulin",
+            "parameter_label": "Fasting / Serum Insulin (FI)",
+            "unit": "µIU/mL",
+            "recorded_date": "2026-12-31",
+            "day_label": "Day 0",
+            "entries": [{"subject_id": sid, "value_numeric": 16.2}],
+        },
+    )
+    assert ins_resp.status_code == 201
+    assert ins_resp.json()["auto_homa_ir"] == 1
+
     recs = client.get(f"/api/v1/evaluations/project/{pid}/records", headers=h1).json()["records"]
     ogtt_rec = next(r for r in recs if r["parameter_key"] == "ogtt")
     assert ogtt_rec["computed_auc"] == 17250.0
+    homa_rec = next(r for r in recs if r["parameter_key"] == "homa_ir")
+    assert homa_rec["value_numeric"] == 3.82
 
     # Isolation check: other user gets 404
     assert client.get(f"/api/v1/evaluations/project/{pid}/records", headers=h2).status_code == 404

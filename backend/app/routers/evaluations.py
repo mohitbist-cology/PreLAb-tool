@@ -162,6 +162,138 @@ def list_evaluation_records(
     }
 
 
+FBG_KEYS = {"fbg", "fasting_blood_glucose", "fasting_glucose", "blood_glucose_fasting"}
+INSULIN_KEYS = {"serum_insulin", "fasting_insulin", "fi", "insulin"}
+
+
+def _is_fbg_param(key: str, label: str = "") -> bool:
+    k = (key or "").lower().strip()
+    l = (label or "").lower()
+    return k in FBG_KEYS or "fasting blood glucose" in l or "fasting glucose" in l or l == "fbg"
+
+
+def _is_insulin_param(key: str, label: str = "") -> bool:
+    k = (key or "").lower().strip()
+    l = (label or "").lower()
+    return k in INSULIN_KEYS or "fasting insulin" in l or "serum insulin" in l or "(fi)" in l
+
+
+def _to_mg_dl(val: float, unit: str) -> float:
+    return val * 18.0182 if "mmol" in (unit or "").lower() else val
+
+
+def _auto_compute_homa_ir(
+    db: Session,
+    project: Project,
+    user: User,
+    subject_ids: list[int] | None = None,
+    target_date: date | None = None,
+    day_label: str | None = None,
+) -> int:
+    """Auto-calculate HOMA-IR = (FBG [mg/dL] × Fasting Insulin [µIU/mL]) / 405 from saved records."""
+    all_recs = (
+        db.query(EvaluationRecord)
+        .filter(EvaluationRecord.project_id == project.id)
+        .order_by(EvaluationRecord.recorded_date.asc(), EvaluationRecord.id.asc())
+        .all()
+    )
+    fbg_by_subj_date: dict[tuple[int, date], EvaluationRecord] = {}
+    ins_by_subj_date: dict[tuple[int, date], EvaluationRecord] = {}
+    latest_fbg: dict[int, EvaluationRecord] = {}
+    latest_ins: dict[int, EvaluationRecord] = {}
+
+    for r in all_recs:
+        if r.value_numeric is None:
+            continue
+        if _is_fbg_param(r.parameter_key, r.parameter_label):
+            fbg_by_subj_date[(r.subject_id, r.recorded_date)] = r
+            latest_fbg[r.subject_id] = r
+        elif _is_insulin_param(r.parameter_key, r.parameter_label):
+            ins_by_subj_date[(r.subject_id, r.recorded_date)] = r
+            latest_ins[r.subject_id] = r
+
+    if subject_ids is None:
+        candidate_sids = sorted(set(latest_fbg.keys()) & set(latest_ins.keys()))
+    else:
+        candidate_sids = sorted(set(subject_ids))
+
+    computed = 0
+    for sid in candidate_sids:
+        if target_date is not None:
+            fbg_rec = fbg_by_subj_date.get((sid, target_date)) or latest_fbg.get(sid)
+            ins_rec = ins_by_subj_date.get((sid, target_date)) or latest_ins.get(sid)
+            rec_dt = target_date
+        else:
+            fbg_rec = latest_fbg.get(sid)
+            ins_rec = latest_ins.get(sid)
+            rec_dt = max(fbg_rec.recorded_date, ins_rec.recorded_date) if (fbg_rec and ins_rec) else date.today()
+
+        if not fbg_rec or not ins_rec or fbg_rec.value_numeric is None or ins_rec.value_numeric is None:
+            continue
+        # Guard: skip if insulin unit is explicitly ng/mL (conversion requires kit-specific factor)
+        ins_unit = (ins_rec.unit or "").lower()
+        if "ng/ml" in ins_unit:
+            continue
+
+        fbg_mgdl = _to_mg_dl(float(fbg_rec.value_numeric), fbg_rec.unit)
+        ins_val = float(ins_rec.value_numeric)
+        if fbg_mgdl < 0 or ins_val < 0:
+            continue
+        homa = round((fbg_mgdl * ins_val) / 405.0, 4)
+
+        note_txt = (
+            f"Auto-calculated: ({fbg_mgdl:.2f} mg/dL × {ins_val:.2f} {ins_rec.unit or 'µIU/mL'}) ÷ 405"
+        )
+        eff_day = day_label or fbg_rec.day_label or ins_rec.day_label
+
+        existing = (
+            db.query(EvaluationRecord)
+            .filter(
+                EvaluationRecord.project_id == project.id,
+                EvaluationRecord.subject_id == sid,
+                EvaluationRecord.parameter_key == "homa_ir",
+                EvaluationRecord.recorded_date == rec_dt,
+            )
+            .first()
+        )
+        if existing:
+            existing.value_numeric = homa
+            existing.notes = note_txt
+            if eff_day:
+                existing.day_label = eff_day
+        else:
+            db.add(
+                EvaluationRecord(
+                    project_id=project.id,
+                    subject_id=sid,
+                    parameter_key="homa_ir",
+                    parameter_label="HOMA-IR (Auto: FBG×FI÷405)",
+                    unit="index",
+                    recorded_date=rec_dt,
+                    day_label=eff_day,
+                    value_numeric=homa,
+                    notes=note_txt,
+                    recorded_by_id=user.id,
+                )
+            )
+        computed += 1
+
+    # Ensure homa_ir appears in project parameter tabs automatically when computed
+    if computed > 0:
+        params = list(project.evaluation_parameters_json or [])
+        if not any(p.get("key") == "homa_ir" for p in params):
+            params.append({
+                "key": "homa_ir",
+                "label": "HOMA-IR (Auto: FBG×FI÷405)",
+                "unit": "index",
+                "category": "Glycemic",
+                "input_type": "numeric",
+                "timepoints": [],
+            })
+            project.evaluation_parameters_json = params
+    return computed
+
+
 @router.post("/project/{project_id}/records/batch", status_code=status.HTTP_201_CREATED)
 def batch_save_evaluation_records(
     project_id: int,
@@ -169,7 +301,7 @@ def batch_save_evaluation_records(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("PI", "Researcher", "Observer")),
 ):
-    get_owned_project_or_404(db, project_id, current_user)
+    project = get_owned_project_or_404(db, project_id, current_user)
     param_key = str(payload.get("parameter_key") or "").strip()
     param_label = str(payload.get("parameter_label") or param_key).strip()
     unit = str(payload.get("unit") or "").strip()
@@ -193,6 +325,7 @@ def batch_save_evaluation_records(
     }
 
     saved = 0
+    saved_sids: list[int] = []
     for item in entries:
         sid = item.get("subject_id")
         if sid is None or int(sid) not in valid_subj_ids:
@@ -247,9 +380,22 @@ def batch_save_evaluation_records(
             )
         )
         saved += 1
+        saved_sids.append(int(sid))
 
     if saved == 0:
         raise HTTPException(status_code=400, detail="No valid non-empty readings were provided.")
+
+    db.flush()
+    auto_homa_count = 0
+    if _is_fbg_param(param_key, param_label) or _is_insulin_param(param_key, param_label):
+        auto_homa_count = _auto_compute_homa_ir(
+            db,
+            project,
+            current_user,
+            subject_ids=saved_sids,
+            target_date=rec_date,
+            day_label=day_label,
+        )
 
     record_audit(
         db,
@@ -257,10 +403,42 @@ def batch_save_evaluation_records(
         entity_type="EvaluationRecord",
         project_id=project_id,
         user=current_user,
-        details={"parameter": param_label, "count": saved, "date": rec_date.isoformat(), "day_label": day_label},
+        details={
+            "parameter": param_label,
+            "count": saved,
+            "date": rec_date.isoformat(),
+            "day_label": day_label,
+            "auto_homa_ir_computed": auto_homa_count,
+        },
     )
     db.commit()
-    return {"saved": saved, "recorded_date": rec_date.isoformat()}
+    return {"saved": saved, "recorded_date": rec_date.isoformat(), "auto_homa_ir": auto_homa_count}
+
+
+@router.post("/project/{project_id}/calculate-homa-ir")
+def recalculate_homa_ir(
+    project_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("PI", "Researcher", "Observer")),
+):
+    """Manually trigger HOMA-IR = (FBG [mg/dL] × Fasting Insulin [µIU/mL]) / 405 from all saved FBG & FI data."""
+    project = get_owned_project_or_404(db, project_id, current_user)
+    count = _auto_compute_homa_ir(db, project, current_user)
+    if count == 0:
+        raise HTTPException(
+            status_code=400,
+            detail="No matched FBG (mg/dL or mmol/L) and Fasting/Serum Insulin (µIU/mL) readings found for the same animal(s) yet.",
+        )
+    record_audit(
+        db,
+        action="HOMA_IR_AUTO_CALCULATED",
+        entity_type="EvaluationRecord",
+        project_id=project_id,
+        user=current_user,
+        details={"computed_count": count, "formula": "(FBG_mg_dL * FI_uIU_mL) / 405"},
+    )
+    db.commit()
+    return {"computed": count, "formula": "(FBG [mg/dL] × FI [µIU/mL]) ÷ 405"}
 
 
 @router.delete("/records/{record_id}", status_code=status.HTTP_204_NO_CONTENT)

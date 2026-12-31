@@ -232,7 +232,7 @@ export const EvaluationParametersPage: React.FC = () => {
     }
     setSaving(true);
     try {
-      const res = await apiFetch<{ saved: number }>(`/evaluations/project/${activeProject.id}/records/batch`, {
+      const res = await apiFetch<{ saved: number; auto_homa_ir?: number }>(`/evaluations/project/${activeProject.id}/records/batch`, {
         method: 'POST',
         body: JSON.stringify({
           parameter_key: activeParam.key,
@@ -248,7 +248,13 @@ export const EvaluationParametersPage: React.FC = () => {
       setTxtDraft({});
       setOgttDraft({});
       setNotes('');
-      toast(`Saved ${res.saved} reading(s) for ${activeParam.label}!`, 'success');
+      toast(
+        res.auto_homa_ir
+          ? `Saved ${res.saved} reading(s) & auto-calculated ${res.auto_homa_ir} HOMA-IR value(s)!`
+          : `Saved ${res.saved} reading(s) for ${activeParam.label}!`,
+        'success'
+      );
+      if (res.auto_homa_ir) await refreshProjects();
       await load();
     } catch (err: any) {
       toast(err.message, 'error');
@@ -400,6 +406,43 @@ export const EvaluationParametersPage: React.FC = () => {
           );
         })}
       </div>
+
+      {/* Auto HOMA-IR Banner when viewing HOMA-IR parameter */}
+      {activeParam?.key === 'homa_ir' && (
+        <div className="p-4 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-700/70 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs text-teal-950 dark:text-teal-100">
+          <div className="space-y-1">
+            <div className="font-bold flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-teal-600" />
+              Automatic HOMA-IR Calculation
+            </div>
+            <div className="font-mono text-[12px]">
+              HOMA-IR = (FBG [mg/dL] × Fasting Insulin [µIU/mL]) ÷ 405
+            </div>
+            <p className="text-[11px] opacity-80">
+              Automatically updates whenever you save <strong>FBG</strong> (mg/dL or mmol/L) and <strong>Fasting / Serum Insulin (FI)</strong> (µIU/mL) for an animal. (SI equivalent: FBG [mmol/L] × FI [µIU/mL] ÷ 22.5.)
+            </p>
+          </div>
+          <Button
+            size="sm"
+            className="shrink-0"
+            onClick={async () => {
+              if (!activeProject) return;
+              try {
+                const res = await apiFetch<{ computed: number }>(`/evaluations/project/${activeProject.id}/calculate-homa-ir`, {
+                  method: 'POST',
+                });
+                toast(`Auto-calculated HOMA-IR for ${res.computed} animal(s)!`, 'success');
+                await refreshProjects();
+                await load();
+              } catch (err: any) {
+                toast(err.message, 'error');
+              }
+            }}
+          >
+            <Sparkles className="w-3.5 h-3.5" /> Recalculate from FBG &amp; FI
+          </Button>
+        </div>
+      )}
 
       {/* Group Mean Chart */}
       {chartData.length > 0 && activeParam && (

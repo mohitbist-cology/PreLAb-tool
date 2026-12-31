@@ -544,9 +544,11 @@ def build_consolidated_study_pdf(
 
 def _make_xlsx_bytes(sheets: list[tuple[str, list[str], list[list[Any]]]]) -> bytes:
     """Generic clean styled multi-sheet Excel builder."""
+    import re
+
     wb = Workbook()
     for idx, (raw_title, headers, rows) in enumerate(sheets):
-        title = raw_title[:31].replace("/", "-").replace("\\", "-").replace("*", "").replace("?", "")
+        title = re.sub(r"[:\\/*?\[\]]+", "-", raw_title).strip()[:31] or f"Sheet_{idx + 1}"
         ws = wb.active if idx == 0 else wb.create_sheet(title=title)
         ws.title = title
         ws.append(headers)
