@@ -171,7 +171,7 @@ export const BodyWeightsPage: React.FC = () => {
         <div>
           <h1 className="text-xl font-bold text-navy-900 dark:text-white">Daily / Weekly Body Weight Tracker</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Batch-record daily or weekly animal weights, track % change from baseline, and auto-sync to the Extract Dose Calculator.
+            Batch-record daily or weekly animal weights, track % change from baseline, and auto-sync to the Dose Calculator.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

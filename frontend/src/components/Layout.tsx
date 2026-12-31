@@ -30,7 +30,7 @@ const NAV_ITEMS: { id: NavRoute; label: string; icon: React.ComponentType<{ clas
   { id: 'weights', label: 'Body Weights', icon: Scale },
   { id: 'sex-id', label: 'Sex Identifier', icon: Camera },
   { id: 'randomization', label: 'Randomization & Blinding', icon: Shuffle },
-  { id: 'dosing', label: 'Extract Dose Calculator', icon: FlaskConical },
+  { id: 'dosing', label: 'Dose Calculator', icon: FlaskConical },
   { id: 'behavior', label: 'Behavioral Arena', icon: Timer },
   { id: 'reports', label: 'Reports & Exports', icon: FileText },
   { id: 'audit', label: 'Audit Trail', icon: ClipboardCheck },

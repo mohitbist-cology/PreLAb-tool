@@ -71,7 +71,7 @@ export const OverviewPage: React.FC = () => {
             </Button>
           )}
           <Button variant="outline" size="sm" onClick={() => setRoute('dosing')}>
-            <FlaskConical className="w-3.5 h-3.5" /> Extract Dose Calc
+            <FlaskConical className="w-3.5 h-3.5" /> Dose Calculator
           </Button>
           <Button size="sm" onClick={() => setRoute('behavior')}>
             <Timer className="w-3.5 h-3.5" /> Launch Arena
@@ -216,7 +216,7 @@ export const OverviewPage: React.FC = () => {
           {[
             { id: 'subjects', title: '1. Groups & Animals', desc: 'Organize experimental groups and add animals (sex, cage, weight) inside each group.' },
             { id: 'weights', title: '2. Body Weight Tracker', desc: 'Daily & weekly weigh-ins with trend charts and % change alerts.' },
-            { id: 'dosing', title: '3. Extract Dose Calculator', desc: 'Direct std dose × weight calculation, group plans & C₁V₁=C₂V₂ dilutions.' },
+            { id: 'dosing', title: '3. Dose Calculator', desc: 'Direct std dose × weight calculation, group plans & C₁V₁=C₂V₂ dilutions.' },
             { id: 'behavior', title: '4. Behavioral Arena', desc: 'Live multi-timer observation with long/wide scientific exports.' },
           ].map((card) => (
             <button

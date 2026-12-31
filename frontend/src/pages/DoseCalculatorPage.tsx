@@ -425,7 +425,7 @@ export const DoseCalculatorPage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-navy-900 dark:text-white">Extract Dose Calculator</h1>
+          <h1 className="text-xl font-bold text-navy-900 dark:text-white">Dose Calculator</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Calculate extract/drug required, vehicle volume needed to dissolve it, resulting concentration, safety ceiling checks, and C₁V₁ = C₂V₂ dilutions.
           </p>
@@ -456,7 +456,7 @@ export const DoseCalculatorPage: React.FC = () => {
       {/* Quick Calculator & Dilution Side-by-Side */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         <Card
-          title="Extract Dose Calculator"
+          title="Dose Calculator"
           subtitle="Formula: Dose (mg) = Std Dose (mg/kg) × Body Weight (kg)"
         >
           {/* Essential inputs only — no clutter */}

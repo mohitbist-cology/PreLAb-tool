@@ -95,7 +95,7 @@ export const AuthPage: React.FC = () => {
             </h2>
             <p className="mt-4 text-sm text-slate-300 leading-relaxed">
               Built for M.Pharm scholars, PhD researchers, pharmacologists, toxicologists, and preclinical facilities.
-              Unify animal tracking, daily/weekly body weights, seeded randomization & encrypted blinding, extract dose calculations,
+              Unify animal tracking, daily/weekly body weights, seeded randomization & encrypted blinding, dose calculations,
               and real-time behavioral observation in one ALCOA+-oriented workspace.
             </p>
           </div>
@@ -104,7 +104,7 @@ export const AuthPage: React.FC = () => {
             {[
               ['Body Weight Tracking', 'Daily & weekly batch weigh-ins with trend charts and % loss alerts.'],
               ['Encrypted Blinding', 'Seeded weight/sex stratification with PBKDF2 + Fernet master keys.'],
-              ['Extract Dose Calculator', 'Simple std dose × kg formula, group plans & C₁V₁ = C₂V₂ dilutions.'],
+              ['Dose Calculator', 'Simple std dose × kg formula, group plans & C₁V₁ = C₂V₂ dilutions.'],
               ['Behavioral Multi-Timer', 'Touchscreen arena, auto-recovery, long/wide CSV & Excel exports.'],
             ].map(([title, desc]) => (
               <div key={title} className="p-3.5 rounded-lg bg-navy-800/80 border border-navy-700/80">
