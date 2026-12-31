@@ -78,6 +78,15 @@ class GroupOut(BaseModel):
     sort_order: int
 
 
+class EvaluationParameterDef(BaseModel):
+    key: str = Field(..., min_length=1, max_length=80)
+    label: str = Field(..., min_length=1, max_length=160)
+    unit: str = Field(default="", max_length=40)
+    category: str = Field(default="General", max_length=60)
+    input_type: Literal["numeric", "text", "ogtt"] = "numeric"
+    timepoints: list[int] = []
+
+
 class ProjectCreate(BaseModel):
     title: str = Field(..., min_length=2, max_length=300)
     objectives: str | None = None
@@ -91,6 +100,8 @@ class ProjectCreate(BaseModel):
     start_date: date | None = None
     end_date: date | None = None
     status: str = "Active"
+    detected_disease: str | None = None
+    evaluation_parameters: list[EvaluationParameterDef] = []
     groups: list[GroupCreate] = []
 
 
@@ -107,6 +118,8 @@ class ProjectUpdate(BaseModel):
     start_date: date | None = None
     end_date: date | None = None
     status: str | None = None
+    detected_disease: str | None = None
+    evaluation_parameters: list[EvaluationParameterDef] | None = None
 
 
 class ProjectOut(BaseModel):
@@ -125,6 +138,8 @@ class ProjectOut(BaseModel):
     end_date: date | None = None
     status: str
     is_demo: bool
+    detected_disease: str | None = None
+    evaluation_parameters_json: list[dict[str, Any]] | None = None
     created_at: datetime
     updated_at: datetime
     groups: list[GroupOut] = []

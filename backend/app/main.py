@@ -17,6 +17,7 @@ from app.routers import (
     auth,
     behavior,
     dosing,
+    evaluations,
     projects,
     randomization,
     reports,
@@ -27,9 +28,27 @@ from app.routers import (
 from app.seed import seed_builtin_assays
 
 
+def _ensure_additive_columns() -> None:
+    """Safely add new nullable columns to existing SQLite / PostgreSQL tables without losing any data."""
+    from sqlalchemy import inspect, text
+
+    insp = inspect(engine)
+    if "projects" not in insp.get_table_names():
+        return
+    existing = {c["name"] for c in insp.get_columns("projects")}
+    is_pg = engine.dialect.name == "postgresql"
+    json_type = "JSON" if is_pg else "JSON"
+    with engine.begin() as conn:
+        if "detected_disease" not in existing:
+            conn.execute(text("ALTER TABLE projects ADD COLUMN detected_disease VARCHAR(80)"))
+        if "evaluation_parameters_json" not in existing:
+            conn.execute(text(f"ALTER TABLE projects ADD COLUMN evaluation_parameters_json {json_type}"))
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     Base.metadata.create_all(bind=engine)
+    _ensure_additive_columns()
     db = SessionLocal()
     try:
         seed_builtin_assays(db)
@@ -84,6 +103,7 @@ for router in (
     reports.router,
     audit.router,
     sex_id.router,
+    evaluations.router,
 ):
     app.include_router(router, prefix=settings.API_V1_PREFIX)
 

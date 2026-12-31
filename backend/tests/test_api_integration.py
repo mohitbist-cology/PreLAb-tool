@@ -390,3 +390,97 @@ def test_body_weights_preserve_group_creation_order(client):
 
     weights = client.get(f"/api/v1/subjects/project/{pid}/weights", headers=h).json()
     assert [w["animal_id"] for w in weights] == ["NC-01", "NC-02", "-VE-01", "-VE-02", "T1-01"]
+
+
+def test_disease_detection_and_evaluation_parameters(client):
+    # Suggest endpoint detects T2DM, MASLD, PCOS, and returns False for generic titles
+    s_t2dm = client.get("/api/v1/evaluations/suggest?title=DPP-4+Inhibitory+Activity+in+T2DM+Rats").json()
+    assert s_t2dm["detected"] is True
+    assert s_t2dm["primary_model"]["id"] == "t2dm"
+    assert any(p["key"] == "ogtt" for p in s_t2dm["suggested_parameters"])
+
+    s_pcos = client.get("/api/v1/evaluations/suggest?title=Letrozole+Induced+PCOS+in+Wistar+Rats").json()
+    assert s_pcos["detected"] is True
+    assert s_pcos["primary_model"]["id"] == "pcos"
+    assert any(p["key"] == "lh_fsh_ratio" for p in s_pcos["suggested_parameters"])
+
+    s_none = client.get("/api/v1/evaluations/suggest?title=General+Pilot+Cohort+Study").json()
+    assert s_none["detected"] is False
+
+    # Create isolated user with T2DM project + FBG & OGTT parameters
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={"email": "evaluser@lab.test", "full_name": "Eval User", "password": "password123", "role": "Researcher"},
+    )
+    reg2 = client.post(
+        "/api/v1/auth/register",
+        json={"email": "evalother@lab.test", "full_name": "Other User", "password": "password123", "role": "Researcher"},
+    )
+    h1 = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+    h2 = {"Authorization": f"Bearer {reg2.json()['access_token']}"}
+
+    proj = client.post(
+        "/api/v1/projects",
+        headers=h1,
+        json={
+            "title": "Antidiabetic Study in HFD/STZ T2DM Rats",
+            "pi_name": "Dr. Eval",
+            "evaluation_parameters": [
+                {"key": "fbg", "label": "Fasting Blood Glucose", "unit": "mg/dL", "category": "Glycemic", "input_type": "numeric"},
+                {"key": "ogtt", "label": "OGTT", "unit": "mg/dL", "category": "Glycemic", "input_type": "ogtt", "timepoints": [0, 30, 60, 120]},
+            ],
+            "groups": [{"name": "Normal Control", "code": "NC", "target_sample_size": 2}],
+        },
+    ).json()
+    pid = proj["id"]
+    assert proj["detected_disease"] == "t2dm"
+    assert len(proj["evaluation_parameters_json"]) == 2
+
+    subj = client.post(
+        f"/api/v1/subjects/project/{pid}",
+        headers=h1,
+        json={"animal_id": "NC-01", "species": "Rat", "strain": "Wistar", "sex": "Male", "baseline_weight_g": 180.0, "group_id": proj["groups"][0]["id"]},
+    ).json()
+    sid = subj["id"]
+
+    # Save FBG reading
+    assert client.post(
+        f"/api/v1/evaluations/project/{pid}/records/batch",
+        headers=h1,
+        json={
+            "parameter_key": "fbg",
+            "parameter_label": "Fasting Blood Glucose",
+            "unit": "mg/dL",
+            "recorded_date": "2026-12-31",
+            "day_label": "Day 0",
+            "entries": [{"subject_id": sid, "value_numeric": 95.5}],
+        },
+    ).status_code == 201
+
+    # Save OGTT multi-timepoint reading -> verify trapezoidal AUC
+    # 0->30: (100+200)/2 * 30 = 4500; 30->60: (200+150)/2 * 30 = 5250; 60->120: (150+100)/2 * 60 = 7500 => total = 17250
+    assert client.post(
+        f"/api/v1/evaluations/project/{pid}/records/batch",
+        headers=h1,
+        json={
+            "parameter_key": "ogtt",
+            "parameter_label": "OGTT",
+            "unit": "mg/dL",
+            "recorded_date": "2026-12-31",
+            "day_label": "Day 0",
+            "entries": [{"subject_id": sid, "timepoint_values": {"0": 100, "30": 200, "60": 150, "120": 100}}],
+        },
+    ).status_code == 201
+
+    recs = client.get(f"/api/v1/evaluations/project/{pid}/records", headers=h1).json()["records"]
+    ogtt_rec = next(r for r in recs if r["parameter_key"] == "ogtt")
+    assert ogtt_rec["computed_auc"] == 17250.0
+
+    # Isolation check: other user gets 404
+    assert client.get(f"/api/v1/evaluations/project/{pid}/records", headers=h2).status_code == 404
+    assert client.get(f"/api/v1/evaluations/project/{pid}/export/xlsx", headers=h2).status_code == 404
+
+    # Excel export valid zip
+    xlsx = client.get(f"/api/v1/evaluations/project/{pid}/export/xlsx", headers=h1)
+    assert xlsx.status_code == 200
+    assert xlsx.content[:2] == b"PK"

@@ -136,6 +136,14 @@ def create_project(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("PI", "Researcher")),
 ):
+    from app.services.evaluation_catalog import detect_diseases_from_title
+
+    auto_disease = payload.detected_disease
+    if not auto_disease:
+        matches = detect_diseases_from_title(payload.title)
+        if matches:
+            auto_disease = matches[0]["id"]
+
     project = Project(
         title=payload.title.strip(),
         objectives=payload.objectives,
@@ -150,6 +158,8 @@ def create_project(
         end_date=payload.end_date,
         status=payload.status,
         is_demo=False,
+        detected_disease=auto_disease,
+        evaluation_parameters_json=[p.model_dump() for p in payload.evaluation_parameters],
         owner_id=current_user.id,
     )
     db.add(project)
@@ -207,6 +217,13 @@ def update_project(
 ):
     project = get_owned_project_or_404(db, project_id, current_user)
     changes = payload.model_dump(exclude_unset=True)
+    if "evaluation_parameters" in changes:
+        raw_params = changes.pop("evaluation_parameters")
+        project.evaluation_parameters_json = raw_params if raw_params is not None else []
+    if "title" in changes and changes["title"] and "detected_disease" not in changes:
+        from app.services.evaluation_catalog import detect_diseases_from_title
+        matches = detect_diseases_from_title(changes["title"])
+        project.detected_disease = matches[0]["id"] if matches else None
     for k, v in changes.items():
         setattr(project, k, v)
     record_audit(

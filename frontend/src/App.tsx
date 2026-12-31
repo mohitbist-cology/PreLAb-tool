@@ -6,6 +6,7 @@ import { OverviewPage } from './pages/OverviewPage';
 import { ProjectsPage } from './pages/ProjectsPage';
 import { GroupsAnimalsPage } from './pages/GroupsAnimalsPage';
 import { BodyWeightsPage } from './pages/BodyWeightsPage';
+import { EvaluationParametersPage } from './pages/EvaluationParametersPage';
 import { SexIdentifierPage } from './pages/SexIdentifierPage';
 import { RandomizationPage } from './pages/RandomizationPage';
 import { DoseCalculatorPage } from './pages/DoseCalculatorPage';
@@ -32,6 +33,7 @@ const AppShell: React.FC = () => {
     projects: <ProjectsPage />,
     subjects: <GroupsAnimalsPage />,
     weights: <BodyWeightsPage />,
+    evaluations: <EvaluationParametersPage />,
     'sex-id': <SexIdentifierPage />,
     randomization: <RandomizationPage />,
     dosing: <DoseCalculatorPage />,

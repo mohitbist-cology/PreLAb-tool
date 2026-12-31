@@ -22,6 +22,15 @@ export interface ExperimentalGroup {
   sort_order: number;
 }
 
+export interface EvaluationParameterDef {
+  key: string;
+  label: string;
+  unit: string;
+  category: string;
+  input_type: 'numeric' | 'text' | 'ogtt';
+  timepoints?: number[];
+}
+
 export interface Project {
   id: number;
   title: string;
@@ -37,6 +46,8 @@ export interface Project {
   end_date?: string | null;
   status: string;
   is_demo: boolean;
+  detected_disease?: string | null;
+  evaluation_parameters_json?: EvaluationParameterDef[] | null;
   created_at: string;
   updated_at: string;
   groups: ExperimentalGroup[];
@@ -151,6 +162,7 @@ export type NavRoute =
   | 'projects'
   | 'subjects'
   | 'weights'
+  | 'evaluations'
   | 'sex-id'
   | 'randomization'
   | 'dosing'

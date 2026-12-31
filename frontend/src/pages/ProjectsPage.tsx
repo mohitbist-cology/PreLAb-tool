@@ -1,14 +1,217 @@
-import React, { useState } from 'react';
-import { Download, FolderKanban, Pencil, Plus, Trash2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Activity, Check, Download, FolderKanban, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { apiDownload, apiFetch } from '../api';
 import { useApp } from '../context/AppContext';
-import { Badge, Button, Card, ColorPickerField, EmptyState, FieldLabel, Input, Modal, Textarea } from '../components/ui';
+import { EvaluationParameterDef } from '../types';
+import { Badge, Button, Card, ColorPickerField, EmptyState, FieldLabel, Input, Modal, Select, Textarea } from '../components/ui';
+
+const ParameterBuilder: React.FC<{
+  title: string;
+  selected: EvaluationParameterDef[];
+  onChange: (next: EvaluationParameterDef[]) => void;
+  onDetectedDisease?: (diseaseId: string | null) => void;
+}> = ({ title, selected, onChange, onDetectedDisease }) => {
+  const [suggest, setSuggest] = useState<any>(null);
+  const [customLabel, setCustomLabel] = useState('');
+  const [customUnit, setCustomUnit] = useState('');
+  const [customType, setCustomType] = useState<'numeric' | 'text' | 'ogtt'>('numeric');
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (!title || title.trim().length < 3) {
+        setSuggest(null);
+        onDetectedDisease?.(null);
+        return;
+      }
+      apiFetch(`/evaluations/suggest?title=${encodeURIComponent(title.trim())}`)
+        .then((res) => {
+          setSuggest(res);
+          onDetectedDisease?.(res?.detected ? res.primary_model?.id || null : null);
+        })
+        .catch(() => {});
+    }, 250);
+    return () => clearTimeout(t);
+  }, [title]);
+
+  const toggleParam = (p: any) => {
+    const exists = selected.some((x) => x.key === p.key);
+    if (exists) {
+      onChange(selected.filter((x) => x.key !== p.key));
+    } else {
+      onChange([
+        ...selected,
+        {
+          key: p.key,
+          label: p.label,
+          unit: p.unit || '',
+          category: p.category || 'General',
+          input_type: p.input_type || 'numeric',
+          timepoints: p.timepoints || [],
+        },
+      ]);
+    }
+  };
+
+  const addCustom = () => {
+    const lbl = customLabel.trim();
+    if (!lbl) return;
+    const key = lbl.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 60) || `param_${Date.now()}`;
+    if (selected.some((x) => x.key === key)) return;
+    onChange([
+      ...selected,
+      {
+        key,
+        label: lbl,
+        unit: customUnit.trim() || (customType === 'ogtt' ? 'mg/dL' : ''),
+        category: 'Custom',
+        input_type: customType,
+        timepoints: customType === 'ogtt' ? [0, 30, 60, 90, 120] : [],
+      },
+    ]);
+    setCustomLabel('');
+    setCustomUnit('');
+  };
+
+  return (
+    <div className="space-y-3 pt-2 border-t border-slate-100 dark:border-navy-800">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-xs font-semibold text-navy-900 dark:text-white flex items-center gap-1.5">
+            <Activity className="w-3.5 h-3.5 text-teal-600" />
+            Evaluation Parameters <span className="font-normal text-slate-400">(optional — unlocks dedicated data tab)</span>
+          </div>
+          {suggest?.detected && (
+            <div className="text-[11px] text-teal-700 dark:text-teal-300 mt-0.5 flex items-center gap-1">
+              <Sparkles className="w-3 h-3" />
+              Detected: <strong>{suggest.models.map((m: any) => m.name).join(' + ')}</strong>
+            </div>
+          )}
+        </div>
+        {suggest?.detected && (
+          <div className="flex items-center gap-1.5">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                onChange(
+                  suggest.suggested_parameters.map((p: any) => ({
+                    key: p.key,
+                    label: p.label,
+                    unit: p.unit || '',
+                    category: p.category || 'General',
+                    input_type: p.input_type || 'numeric',
+                    timepoints: p.timepoints || [],
+                  }))
+                )
+              }
+            >
+              Select All
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onClick={() => onChange([])}>
+              Clear
+            </Button>
+          </div>
+        )}
+      </div>
+
+      {suggest?.detected && (
+        <div className="p-2.5 rounded-lg bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-800 space-y-2">
+          <div className="text-[10px] text-teal-800 dark:text-teal-200">
+            Click parameters to include (sourced from {suggest.primary_model?.source}):
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {suggest.suggested_parameters.map((p: any) => {
+              const on = selected.some((x) => x.key === p.key);
+              return (
+                <button
+                  key={p.key}
+                  type="button"
+                  onClick={() => toggleParam(p)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-medium transition-colors ${
+                    on
+                      ? 'bg-teal-700 text-white border-teal-700'
+                      : 'bg-white dark:bg-navy-900 border-slate-200 dark:border-navy-700 text-slate-700 dark:text-slate-200 hover:border-teal-500'
+                  }`}
+                >
+                  {on && <Check className="w-3 h-3" />}
+                  {p.label} {p.unit ? `(${p.unit})` : ''}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Custom parameter quick add */}
+      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+        <div className="sm:col-span-5">
+          <FieldLabel>Add Custom Parameter</FieldLabel>
+          <Input
+            value={customLabel}
+            onChange={(e) => setCustomLabel(e.target.value)}
+            placeholder="e.g., Serum Cortisol, SGPT"
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                addCustom();
+              }
+            }}
+          />
+        </div>
+        <div className="sm:col-span-3">
+          <FieldLabel>Unit</FieldLabel>
+          <Input value={customUnit} onChange={(e) => setCustomUnit(e.target.value)} placeholder="e.g., ng/mL" />
+        </div>
+        <div className="sm:col-span-2">
+          <FieldLabel>Type</FieldLabel>
+          <Select value={customType} onChange={(e) => setCustomType(e.target.value as any)}>
+            <option value="numeric">Number</option>
+            <option value="ogtt">OGTT (AUC)</option>
+            <option value="text">Text</option>
+          </Select>
+        </div>
+        <div className="sm:col-span-2">
+          <Button type="button" variant="secondary" size="sm" className="w-full py-2" onClick={addCustom}>
+            <Plus className="w-3.5 h-3.5" /> Add
+          </Button>
+        </div>
+      </div>
+
+      {selected.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {selected.map((p) => (
+            <span
+              key={p.key}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-navy-900 text-white dark:bg-teal-900/60 text-[11px]"
+            >
+              {p.label} {p.unit ? `(${p.unit})` : ''}
+              <button
+                type="button"
+                onClick={() => onChange(selected.filter((x) => x.key !== p.key))}
+                className="ml-0.5 opacity-75 hover:opacity-100"
+                title="Remove"
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
 
 export const ProjectsPage: React.FC = () => {
-  const { projects, activeProject, setActiveProjectId, refreshProjects, user, toast } = useApp();
+  const { projects, activeProject, setActiveProjectId, setRoute, refreshProjects, user, toast } = useApp();
   const [openCreate, setOpenCreate] = useState(false);
   const [openGroupModal, setOpenGroupModal] = useState(false);
   const [editingGroupId, setEditingGroupId] = useState<number | null>(null);
+  const [createParams, setCreateParams] = useState<EvaluationParameterDef[]>([]);
+  const [createDisease, setCreateDisease] = useState<string | null>(null);
+  const [editParamsOpen, setEditParamsOpen] = useState(false);
+  const [editParams, setEditParams] = useState<EvaluationParameterDef[]>([]);
+  const [editDisease, setEditDisease] = useState<string | null>(null);
 
   const [form, setForm] = useState({
     title: '',
@@ -34,6 +237,8 @@ export const ProjectsPage: React.FC = () => {
           ...form,
           start_date: form.start_date || null,
           end_date: form.end_date || null,
+          detected_disease: createDisease,
+          evaluation_parameters: createParams,
           groups: [
             { name: 'Vehicle Control', code: 'VEH', target_sample_size: 6, color: '#64748b' },
             { name: 'Treatment Group', code: 'TRT', target_sample_size: 6, color: '#0f766e' },
@@ -43,7 +248,14 @@ export const ProjectsPage: React.FC = () => {
       await refreshProjects();
       setActiveProjectId(created.id);
       setOpenCreate(false);
-      toast('Research project created', 'success');
+      setCreateParams([]);
+      setCreateDisease(null);
+      toast(
+        createParams.length > 0
+          ? `Project created with ${createParams.length} evaluation parameter(s) — check the new sidebar tab!`
+          : 'Research project created',
+        'success'
+      );
     } catch (err: any) {
       toast(err.message, 'error');
     }
@@ -211,6 +423,53 @@ export const ProjectsPage: React.FC = () => {
                     <p className="text-xs text-slate-700 dark:text-slate-300 mt-1 leading-relaxed">{activeProject.objectives}</p>
                   </div>
                 )}
+
+                {/* Evaluation Parameters Summary */}
+                <div className="mt-4 pt-3 border-t border-slate-100 dark:border-navy-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                  <div className="min-w-0">
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                      <Activity className="w-3.5 h-3.5 text-teal-600" />
+                      Evaluation Parameters
+                      {activeProject.detected_disease && (
+                        <Badge tone="teal">{activeProject.detected_disease.toUpperCase().replace('_', ' ')}</Badge>
+                      )}
+                    </span>
+                    {activeProject.evaluation_parameters_json && activeProject.evaluation_parameters_json.length > 0 ? (
+                      <div className="flex flex-wrap gap-1.5 mt-1.5">
+                        {activeProject.evaluation_parameters_json.map((p) => (
+                          <Badge key={p.key} tone="neutral">
+                            {p.label} {p.unit ? `(${p.unit})` : ''}
+                          </Badge>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-[11px] text-slate-400 mt-1">
+                        No parameters added yet. Click Edit Parameters to add disease-suggested or custom markers.
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {((activeProject.evaluation_parameters_json && activeProject.evaluation_parameters_json.length > 0) ||
+                      activeProject.detected_disease) && (
+                      <Button variant="outline" size="sm" onClick={() => setRoute('evaluations')}>
+                        Open Data Tab
+                      </Button>
+                    )}
+                    {canEdit && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => {
+                          setEditParams(activeProject.evaluation_parameters_json || []);
+                          setEditDisease(activeProject.detected_disease || null);
+                          setEditParamsOpen(true);
+                        }}
+                      >
+                        <Sparkles className="w-3.5 h-3.5" /> Edit Parameters
+                      </Button>
+                    )}
+                  </div>
+                </div>
               </Card>
 
               <Card
@@ -335,6 +594,14 @@ export const ProjectsPage: React.FC = () => {
               <Input type="date" value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} />
             </div>
           </div>
+
+          <ParameterBuilder
+            title={form.title}
+            selected={createParams}
+            onChange={setCreateParams}
+            onDetectedDisease={setCreateDisease}
+          />
+
           <div className="flex justify-end gap-2 pt-3">
             <Button variant="outline" type="button" onClick={() => setOpenCreate(false)}>Cancel</Button>
             <Button type="submit">Create Project</Button>
@@ -375,6 +642,41 @@ export const ProjectsPage: React.FC = () => {
             <Button type="submit">{editingGroupId !== null ? 'Save Changes' : 'Add Group'}</Button>
           </div>
         </form>
+      </Modal>
+      {/* Edit Evaluation Parameters Modal */}
+      <Modal open={editParamsOpen} onClose={() => setEditParamsOpen(false)} title="Edit Evaluation Parameters" size="lg">
+        <div className="space-y-4">
+          <ParameterBuilder
+            title={activeProject?.title || ''}
+            selected={editParams}
+            onChange={setEditParams}
+            onDetectedDisease={setEditDisease}
+          />
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setEditParamsOpen(false)}>Cancel</Button>
+            <Button
+              onClick={async () => {
+                if (!activeProject) return;
+                try {
+                  await apiFetch(`/projects/${activeProject.id}`, {
+                    method: 'PUT',
+                    body: JSON.stringify({
+                      detected_disease: editDisease,
+                      evaluation_parameters: editParams,
+                    }),
+                  });
+                  await refreshProjects();
+                  setEditParamsOpen(false);
+                  toast(`Saved ${editParams.length} evaluation parameter(s)!`, 'success');
+                } catch (err: any) {
+                  toast(err.message, 'error');
+                }
+              }}
+            >
+              Save Parameters
+            </Button>
+          </div>
+        </div>
       </Modal>
     </div>
   );

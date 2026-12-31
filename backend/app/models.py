@@ -56,6 +56,8 @@ class Project(Base):
     end_date: Mapped[datetime | None] = mapped_column(Date, nullable=True)
     status: Mapped[str] = mapped_column(String(40), default="Active", nullable=False)
     is_demo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    detected_disease: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    evaluation_parameters_json: Mapped[list | None] = mapped_column(JSON, default=list, nullable=True)
     owner_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow, nullable=False)
@@ -72,6 +74,7 @@ class Project(Base):
     dose_plans: Mapped[list["DosePlan"]] = relationship(back_populates="project", cascade="all, delete-orphan")
     behavioral_sessions: Mapped[list["BehavioralSession"]] = relationship(back_populates="project", cascade="all, delete-orphan")
     tasks: Mapped[list["ProjectTask"]] = relationship(back_populates="project", cascade="all, delete-orphan")
+    evaluation_records: Mapped[list["EvaluationRecord"]] = relationship(back_populates="project", cascade="all, delete-orphan")
 
 
 class ExperimentalGroup(Base):
@@ -352,3 +355,26 @@ class PasswordResetOTP(Base):
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     used: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class EvaluationRecord(Base):
+    __tablename__ = "evaluation_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, index=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"), index=True, nullable=False)
+    subject_id: Mapped[int] = mapped_column(ForeignKey("subjects.id", ondelete="CASCADE"), index=True, nullable=False)
+    parameter_key: Mapped[str] = mapped_column(String(80), index=True, nullable=False)
+    parameter_label: Mapped[str] = mapped_column(String(160), nullable=False)
+    unit: Mapped[str] = mapped_column(String(40), default="", nullable=False)
+    recorded_date: Mapped[datetime] = mapped_column(Date, index=True, nullable=False)
+    day_label: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    value_numeric: Mapped[float | None] = mapped_column(Float, nullable=True)
+    value_text: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    timepoint_values_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    computed_auc: Mapped[float | None] = mapped_column(Float, nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    recorded_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    project: Mapped[Project] = relationship(back_populates="evaluation_records")
+    subject: Mapped[Subject] = relationship()

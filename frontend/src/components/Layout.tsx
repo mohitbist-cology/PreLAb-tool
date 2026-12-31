@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Activity,
   Camera,
   ClipboardCheck,
   FileText,
@@ -23,7 +24,25 @@ import { useApp } from '../context/AppContext';
 import { NavRoute } from '../types';
 import { Badge, PreLabLogo } from './ui';
 
-const NAV_ITEMS: { id: NavRoute; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+const DISEASE_TAB_LABELS: Record<string, string> = {
+  t2dm: 'T2DM Parameters',
+  masld: 'MASLD Parameters',
+  liver_fibrosis: 'Fibrosis Parameters',
+  pcos: 'PCOS Parameters',
+  parkinsons: "Parkinson's Data",
+  stress_neuro: 'Stress Parameters',
+  ibs: 'IBS-D Parameters',
+  psoriasis: 'Psoriasis Data',
+  wound_healing: 'Wound Parameters',
+  toxicity_oecd: 'Toxicity Parameters',
+  alzheimers: "Alzheimer's Data",
+  arthritis: 'Arthritis Data',
+  nephrotoxicity: 'Renal Parameters',
+  peptic_ulcer: 'Ulcer Parameters',
+  hypertension: 'BP Parameters',
+};
+
+const BASE_NAV_ITEMS: { id: NavRoute; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'projects', label: 'Research Projects', icon: FolderKanban },
   { id: 'subjects', label: 'Groups & Animals', icon: Users },
@@ -49,6 +68,28 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const { user, logout, route, setRoute, projects, activeProject, setActiveProjectId, darkMode, toggleDarkMode } = useApp();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+
+  const hasEvalTab = Boolean(
+    activeProject &&
+      ((activeProject.evaluation_parameters_json && activeProject.evaluation_parameters_json.length > 0) ||
+        activeProject.detected_disease)
+  );
+
+  const navItems = useMemo(() => {
+    if (!hasEvalTab || !activeProject) return BASE_NAV_ITEMS;
+    const label =
+      (activeProject.detected_disease && DISEASE_TAB_LABELS[activeProject.detected_disease]) ||
+      'Evaluation Data';
+    const evalItem = { id: 'evaluations' as NavRoute, label, icon: Activity };
+    const idx = BASE_NAV_ITEMS.findIndex((i) => i.id === 'weights');
+    return [...BASE_NAV_ITEMS.slice(0, idx + 1), evalItem, ...BASE_NAV_ITEMS.slice(idx + 1)];
+  }, [hasEvalTab, activeProject?.detected_disease]);
+
+  useEffect(() => {
+    if (route === 'evaluations' && !hasEvalTab) {
+      setRoute('overview');
+    }
+  }, [route, hasEvalTab]);
 
   const navContent = (
     <div className="flex flex-col h-full bg-navy-900 text-slate-200 border-r border-navy-800">
@@ -80,7 +121,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
       {/* Navigation */}
       <nav className="flex-1 overflow-y-auto py-3 px-2 space-y-1">
-        {NAV_ITEMS.map((item) => {
+        {navItems.map((item) => {
           const Icon = item.icon;
           const active = route === item.id;
           return (
