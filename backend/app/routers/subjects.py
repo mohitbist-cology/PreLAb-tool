@@ -620,8 +620,25 @@ def record_batch_body_weights(
     if not entries:
         raise HTTPException(status_code=400, detail="Provide at least one animal body weight entry.")
 
+    # Single batch lookup for all subjects referenced in entries (eliminates N+1 Neon round-trips!)
+    entry_sids = []
+    for item in entries:
+        sid = item.get("subject_id")
+        if sid is not None and item.get("weight_g") not in (None, ""):
+            entry_sids.append(int(sid))
+    subj_map = (
+        {
+            s.id: s
+            for s in db.query(Subject)
+            .filter(Subject.id.in_(set(entry_sids)), Subject.project_id == project_id)
+            .all()
+        }
+        if entry_sids
+        else {}
+    )
+
     saved = 0
-    created_rec_ids: list[int] = []
+    created_recs: list[BodyWeightRecord] = []
     prev_weights: list[dict[str, Any]] = []
     touched_groups: set[int] = set()
     for item in entries:
@@ -636,7 +653,7 @@ def record_batch_body_weights(
         except (ValueError, TypeError) as exc:
             raise HTTPException(status_code=400, detail=f"Invalid body weight '{raw_wt}' for subject #{sid}.") from exc
 
-        subj = db.query(Subject).filter(Subject.id == int(sid), Subject.project_id == project_id).first()
+        subj = subj_map.get(int(sid))
         if not subj:
             continue
         prev_weights.append({"subject_id": subj.id, "prev_latest_weight_g": subj.latest_weight_g})
@@ -649,12 +666,18 @@ def record_batch_body_weights(
             notes=note,
         )
         db.add(wrec)
-        db.flush()
-        created_rec_ids.append(wrec.id)
+        created_recs.append(wrec)
         subj.latest_weight_g = wt
         if subj.group_id:
             touched_groups.add(subj.group_id)
         saved += 1
+
+    # Single flush populates all IDs in one round-trip
+    if created_recs:
+        db.flush()
+        created_rec_ids = [r.id for r in created_recs]
+    else:
+        created_rec_ids = []
 
     for gid in touched_groups:
         _refresh_dose_plan_status(db, project_id, gid)

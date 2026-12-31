@@ -48,7 +48,7 @@ const BASE_NAV_ITEMS: { id: NavRoute; label: string; icon: React.ComponentType<{
   { id: 'projects', label: 'Research Projects', icon: FolderKanban },
   { id: 'subjects', label: 'Groups & Animals', icon: Users },
   { id: 'weights', label: 'Body Weights', icon: Scale },
-  { id: 'sex-id', label: 'Sex Identifier', icon: Camera },
+  { id: 'sex-id', label: 'AI-Assisted Sex Identification', icon: Camera },
   { id: 'randomization', label: 'Randomization & Blinding', icon: Shuffle },
   { id: 'dosing', label: 'Dose Calculator', icon: FlaskConical },
   { id: 'behavior', label: 'Behavioral Arena', icon: Timer },
@@ -152,7 +152,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 setRoute(item.id);
                 setMobileOpen(false);
               }}
-              title={collapsed ? item.label : undefined}
+              title={item.label}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                 active
                   ? 'bg-teal-700 text-white shadow-sm'

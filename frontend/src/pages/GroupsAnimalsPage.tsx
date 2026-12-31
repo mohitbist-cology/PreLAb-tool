@@ -354,7 +354,7 @@ export const GroupsAnimalsPage: React.FC = () => {
         <div>
           <h1 className="text-xl font-bold text-navy-900 dark:text-white">Groups & Animals</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Create experimental groups and add animals (ID, sex, cage, weight) directly inside each group — auto-synced to Body Weights, Dose Calculator, Sex Identifier & Arena.
+            Create experimental groups and add animals (ID, sex, cage, weight) directly inside each group — auto-synced to Body Weights, Dose Calculator, AI-Assisted Sex Identification & Arena.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

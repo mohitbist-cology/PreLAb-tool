@@ -15,7 +15,7 @@ from app.database import get_db
 from app.models import AnimalObservation, Subject, User
 from app.security import get_current_user, get_owned_project_or_404, require_roles
 
-router = APIRouter(prefix="/sex-id", tags=["Rodent Sex Identifier"])
+router = APIRouter(prefix="/sex-id", tags=["AI-Assisted Sex Identification"])
 
 GEMINI_MODEL = os.getenv("GEMINI_VISION_MODEL", "gemini-3.5-flash-lite")
 

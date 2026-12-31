@@ -326,7 +326,7 @@ def batch_save_evaluation_records(
     }
 
     saved = 0
-    created_ids: list[int] = []
+    created_recs: list[EvaluationRecord] = []
     saved_sids: list[int] = []
     for item in entries:
         sid = item.get("subject_id")
@@ -380,8 +380,7 @@ def batch_save_evaluation_records(
             recorded_by_id=current_user.id,
         )
         db.add(er)
-        db.flush()
-        created_ids.append(er.id)
+        created_recs.append(er)
         saved += 1
         saved_sids.append(int(sid))
 
@@ -389,18 +388,25 @@ def batch_save_evaluation_records(
         raise HTTPException(status_code=400, detail="No valid non-empty readings were provided.")
 
     db.flush()
-    prev_homa_rows = [
-        {"id": h.id, "value_numeric": h.value_numeric, "notes": h.notes, "day_label": h.day_label}
-        for h in db.query(EvaluationRecord).filter(
-            EvaluationRecord.project_id == project_id,
-            EvaluationRecord.parameter_key == "homa_ir",
-        ).all()
-    ]
-    prev_homa_ids = {h["id"] for h in prev_homa_rows}
-    prev_params = list(project.evaluation_parameters_json or [])
+    created_ids = [r.id for r in created_recs]
 
+    is_glycemic_homa_trigger = _is_fbg_param(param_key, param_label) or _is_insulin_param(param_key, param_label)
+    prev_homa_rows: list[dict[str, Any]] = []
+    prev_params: list[dict[str, Any]] | None = None
     auto_homa_count = 0
-    if _is_fbg_param(param_key, param_label) or _is_insulin_param(param_key, param_label):
+    new_homa_ids: list[int] = []
+
+    if is_glycemic_homa_trigger:
+        prev_homa_rows = [
+            {"id": h.id, "value_numeric": h.value_numeric, "notes": h.notes, "day_label": h.day_label}
+            for h in db.query(EvaluationRecord).filter(
+                EvaluationRecord.project_id == project_id,
+                EvaluationRecord.parameter_key == "homa_ir",
+            ).all()
+        ]
+        prev_homa_ids = {h["id"] for h in prev_homa_rows}
+        prev_params = list(project.evaluation_parameters_json or [])
+
         auto_homa_count = _auto_compute_homa_ir(
             db,
             project,
@@ -409,16 +415,17 @@ def batch_save_evaluation_records(
             target_date=rec_date,
             day_label=day_label,
         )
-        db.flush()
+        if auto_homa_count > 0:
+            db.flush()
+            new_homa_ids = [
+                h[0]
+                for h in db.query(EvaluationRecord.id).filter(
+                    EvaluationRecord.project_id == project_id,
+                    EvaluationRecord.parameter_key == "homa_ir",
+                ).all()
+                if h[0] not in prev_homa_ids
+            ]
 
-    new_homa_ids = [
-        h[0]
-        for h in db.query(EvaluationRecord.id).filter(
-            EvaluationRecord.project_id == project_id,
-            EvaluationRecord.parameter_key == "homa_ir",
-        ).all()
-        if h[0] not in prev_homa_ids
-    ]
     all_created = created_ids + new_homa_ids
     record_undo(
         db,

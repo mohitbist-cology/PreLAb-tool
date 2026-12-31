@@ -145,7 +145,11 @@ def record_undo(
     action_type: str,
     snapshot: dict[str, Any],
 ) -> UndoEntry:
-    """Persist a reversible undo snapshot scoped strictly to the acting user."""
+    """Persist a reversible undo snapshot scoped strictly to the acting user.
+
+    Adds the row in the caller's existing transaction with zero extra flush/SELECT
+    round-trips so cross-region PostgreSQL saves stay fast.
+    """
     entry = UndoEntry(
         user_id=user.id,
         project_id=project_id,
@@ -156,20 +160,21 @@ def record_undo(
         is_undone=False,
     )
     db.add(entry)
-    db.flush()
+    return entry
 
-    # Keep per-user stack bounded so table stays lean
+
+def prune_undo_stack(db: Session, user_id: int) -> None:
+    """Trim old undo entries beyond MAX_UNDO_PER_USER (called lazily, not on every save)."""
     active_ids = [
         row[0]
         for row in db.query(UndoEntry.id)
-        .filter(UndoEntry.user_id == user.id, UndoEntry.is_undone.is_(False))
+        .filter(UndoEntry.user_id == user_id, UndoEntry.is_undone.is_(False))
         .order_by(UndoEntry.id.desc())
         .all()
     ]
     if len(active_ids) > MAX_UNDO_PER_USER:
         stale = active_ids[MAX_UNDO_PER_USER:]
         db.query(UndoEntry).filter(UndoEntry.id.in_(stale)).delete(synchronize_session=False)
-    return entry
 
 
 def _restore_dose_plan_statuses(db: Session, project_id: int | None, group_ids: set[int]) -> None:

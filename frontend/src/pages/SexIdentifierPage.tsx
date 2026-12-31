@@ -258,7 +258,7 @@ export const SexIdentifierPage: React.FC = () => {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-xl font-bold text-navy-900 dark:text-white">Rodent Sex Identifier (AGD & AI Assist)</h1>
+          <h1 className="text-xl font-bold text-navy-900 dark:text-white">AI-Assisted Sex Identification</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Live camera or photo upload with a Digital Anogenital Distance (AGD) ruler, reference anatomy guide, and optional Gemini Vision AI assist.
           </p>

@@ -151,15 +151,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     init();
   }, [refreshProjects, refreshUndoState]);
 
-  // Automatically refresh the global Undo button after any mutating API call
+  // Debounced refresh of the global Undo button after any mutating API call (prevents request storms on batch saves)
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
     setMutationListener((path) => {
-      if (path.startsWith('/auth') || path.startsWith('/undo') || path.includes('/quick-calculate') || path.includes('/dilution') || path.includes('/convert-unit') || path.includes('/sex-id/analyze')) {
+      if (
+        path.startsWith('/auth') ||
+        path.startsWith('/undo') ||
+        path.includes('/quick-calculate') ||
+        path.includes('/dilution') ||
+        path.includes('/convert-unit') ||
+        path.includes('/sex-id/analyze')
+      ) {
         return;
       }
-      refreshUndoState();
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        refreshUndoState();
+      }, 400);
     });
-    return () => setMutationListener(null);
+    return () => {
+      if (timer) clearTimeout(timer);
+      setMutationListener(null);
+    };
   }, [refreshUndoState]);
 
   const triggerUndo = useCallback(async () => {

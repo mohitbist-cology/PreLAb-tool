@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import UndoEntry, User
 from app.security import get_current_user
-from app.services.undo import execute_undo
+from app.services.undo import MAX_UNDO_PER_USER, execute_undo, prune_undo_stack
 
 router = APIRouter(prefix="/undo", tags=["Global Undo"])
 
@@ -16,20 +16,28 @@ def get_latest_undo(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Return the current user's most recent undoable action and remaining stack count."""
-    count = (
-        db.query(UndoEntry)
-        .filter(UndoEntry.user_id == current_user.id, UndoEntry.is_undone.is_(False))
-        .count()
-    )
-    if count == 0:
-        return {"available": False, "stack_count": 0, "entry": None}
-    latest = (
-        db.query(UndoEntry)
+    """Return the current user's most recent undoable action without fetching snapshot_json."""
+    rows = (
+        db.query(
+            UndoEntry.id,
+            UndoEntry.tab,
+            UndoEntry.label,
+            UndoEntry.project_id,
+            UndoEntry.action_type,
+            UndoEntry.created_at,
+        )
         .filter(UndoEntry.user_id == current_user.id, UndoEntry.is_undone.is_(False))
         .order_by(UndoEntry.id.desc())
-        .first()
+        .limit(MAX_UNDO_PER_USER + 1)
+        .all()
     )
+    if not rows:
+        return {"available": False, "stack_count": 0, "entry": None}
+    latest = rows[0]
+    count = min(len(rows), MAX_UNDO_PER_USER)
+    if len(rows) > MAX_UNDO_PER_USER:
+        prune_undo_stack(db, current_user.id)
+        db.commit()
     return {
         "available": True,
         "stack_count": count,
@@ -50,7 +58,13 @@ def list_undo_history(
     current_user: User = Depends(get_current_user),
 ):
     rows = (
-        db.query(UndoEntry)
+        db.query(
+            UndoEntry.id,
+            UndoEntry.tab,
+            UndoEntry.label,
+            UndoEntry.project_id,
+            UndoEntry.created_at,
+        )
         .filter(UndoEntry.user_id == current_user.id, UndoEntry.is_undone.is_(False))
         .order_by(UndoEntry.id.desc())
         .limit(15)
