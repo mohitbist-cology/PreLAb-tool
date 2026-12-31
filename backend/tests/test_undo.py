@@ -141,3 +141,60 @@ def test_global_undo_lifecycle_and_isolation():
 
         # Clean up restored project
         client.delete(f"/api/v1/projects/{new_pid}", headers=h_a)
+
+
+def test_undo_expires_after_one_minute_and_resets_on_login_or_clear():
+    from datetime import datetime, timedelta, timezone
+
+    from app.database import SessionLocal
+    from app.models import UndoEntry
+
+    with TestClient(app) as client:
+        email = f"undo_exp_{uuid.uuid4().hex[:8]}@example.com"
+        reg = client.post(
+            "/api/v1/auth/register",
+            json={"email": email, "full_name": "Expiry Tester", "password": "TestPassword!123", "role": "PI"},
+        )
+        assert reg.status_code in (200, 201)
+        headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+        p = client.post(
+            "/api/v1/projects",
+            headers=headers,
+            json={"title": "Expiry Study", "pi_name": "Dr. Test", "groups": []},
+        )
+        assert p.status_code == 201
+        pid = p.json()["id"]
+
+        latest = client.get("/api/v1/undo/latest", headers=headers).json()
+        assert latest["available"] is True
+        assert 1 <= latest["entry"]["expires_in_sec"] <= 60
+
+        # Simulate > 1 minute passing by backdating created_at in DB
+        db = SessionLocal()
+        try:
+            row = db.query(UndoEntry).filter(UndoEntry.id == latest["entry"]["id"]).first()
+            row.created_at = datetime.now(timezone.utc) - timedelta(seconds=65)
+            db.commit()
+        finally:
+            db.close()
+
+        # Must be disabled on /latest AND rejected (410) on /pop
+        assert client.get("/api/v1/undo/latest", headers=headers).json()["available"] is False
+        assert client.post("/api/v1/undo/pop", headers=headers).status_code == 410
+
+        # Make a fresh action -> verify /clear disables it
+        client.put(f"/api/v1/projects/{pid}", headers=headers, json={"title": "Expiry Study v2"})
+        assert client.get("/api/v1/undo/latest", headers=headers).json()["available"] is True
+        assert client.post("/api/v1/undo/clear", headers=headers).status_code == 200
+        assert client.get("/api/v1/undo/latest", headers=headers).json()["available"] is False
+
+        # Make another fresh action -> verify fresh login disables it
+        client.put(f"/api/v1/projects/{pid}", headers=headers, json={"title": "Expiry Study v3"})
+        assert client.get("/api/v1/undo/latest", headers=headers).json()["available"] is True
+        login = client.post("/api/v1/auth/login", json={"email": email, "password": "TestPassword!123"})
+        assert login.status_code == 200
+        h2 = {"Authorization": f"Bearer {login.json()['access_token']}"}
+        assert client.get("/api/v1/undo/latest", headers=h2).json()["available"] is False
+
+        client.delete(f"/api/v1/projects/{pid}", headers=h2)

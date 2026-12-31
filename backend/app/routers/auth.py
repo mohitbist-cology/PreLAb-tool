@@ -23,6 +23,7 @@ from app.schemas import (
 )
 from app.security import DEMO_EMAILS, create_access_token, get_current_user, hash_password, verify_password
 from app.services.email_service import is_smtp_configured, send_otp_email
+from app.services.undo import clear_user_undo_stack
 
 router = APIRouter(prefix="/auth", tags=["Authentication & RBAC"])
 
@@ -82,6 +83,8 @@ def login_user(payload: UserLoginRequest, db: Session = Depends(get_db)):
     user = db.query(User).filter(User.email == email_norm, User.is_active.is_(True)).first()
     if not user or not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid email or password.")
+    # Fresh login always starts with Undo disabled (cannot undo mistakes from a previous session)
+    clear_user_undo_stack(db, user.id)
     record_audit(
         db,
         action="USER_LOGIN",

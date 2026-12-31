@@ -26,6 +26,7 @@ from app.models import (
 from app.services.behavior import summarize_session_events
 
 MAX_UNDO_PER_USER = 30
+UNDO_WINDOW_SECONDS = 60
 
 
 def _iso(val: Any) -> str | None:
@@ -175,6 +176,17 @@ def prune_undo_stack(db: Session, user_id: int) -> None:
     if len(active_ids) > MAX_UNDO_PER_USER:
         stale = active_ids[MAX_UNDO_PER_USER:]
         db.query(UndoEntry).filter(UndoEntry.id.in_(stale)).delete(synchronize_session=False)
+
+
+def clear_user_undo_stack(db: Session, user_id: int) -> None:
+    """Expire all active undo entries for a user (used on fresh login, logout, or reopening web app)."""
+    db.query(UndoEntry).filter(
+        UndoEntry.user_id == user_id,
+        UndoEntry.is_undone.is_(False),
+    ).update(
+        {UndoEntry.is_undone: True, UndoEntry.undone_at: datetime.now(timezone.utc)},
+        synchronize_session=False,
+    )
 
 
 def _restore_dose_plan_statuses(db: Session, project_id: int | None, group_ids: set[int]) -> None:

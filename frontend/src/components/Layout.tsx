@@ -77,16 +77,18 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     darkMode,
     toggleDarkMode,
     undoState,
+    undoSecondsLeft,
     undoBusy,
     localUndoLabel,
     triggerUndo,
   } = useApp();
-  const canUndo = Boolean(localUndoLabel || undoState.available);
+  const serverUndoActive = undoState.available && undoSecondsLeft > 0;
+  const canUndo = Boolean(localUndoLabel || serverUndoActive);
   const undoTooltip = localUndoLabel
     ? `Undo: ${localUndoLabel} (Ctrl+Z)`
-    : undoState.available && undoState.entry
-    ? `Undo: ${undoState.entry.label} (${undoState.stack_count} left • Ctrl+Z)`
-    : 'Nothing to undo yet';
+    : serverUndoActive && undoState.entry
+    ? `Undo: ${undoState.entry.label} (${undoSecondsLeft}s left • Ctrl+Z)`
+    : 'Undo disabled (available for 1 min after an action; resets on login/close)';
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -260,9 +262,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             >
               <Undo2 className={`w-3.5 h-3.5 shrink-0 ${undoBusy ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">{undoBusy ? 'Undoing...' : 'Undo'}</span>
-              {canUndo && !localUndoLabel && undoState.stack_count > 0 && (
-                <span className="hidden md:inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-teal-600 text-white text-[10px] font-semibold">
-                  {undoState.stack_count}
+              {canUndo && !localUndoLabel && undoSecondsLeft > 0 && (
+                <span className="inline-flex items-center justify-center min-w-[26px] h-4 px-1 rounded-full bg-teal-600 text-white text-[10px] font-semibold tabular-nums">
+                  {undoSecondsLeft}s
                 </span>
               )}
             </button>
