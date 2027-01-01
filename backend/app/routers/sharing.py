@@ -14,7 +14,7 @@ from app.audit import record_audit
 from app.database import get_db
 from app.models import LabInviteCode, Project, ProjectInvite, ProjectMember, User
 from app.security import get_current_user, get_owned_project_or_404, get_project_permission, require_roles
-from app.services.email_service import is_smtp_configured, send_project_invite_email
+from app.services.email_service import get_email_provider, is_smtp_configured, send_project_invite_email
 
 INVITE_EXPIRY_DAYS = 7
 
@@ -127,6 +127,7 @@ def list_project_members(
         "members": [_serialize_member(m) for m in members],
         "pending_email_invites": pending_email_invites,
         "smtp_configured": is_smtp_configured(),
+        "email_provider": get_email_provider(),
     }
 
 
@@ -226,6 +227,11 @@ def invite_member_by_email(
             invite_row.email_sent = True
         except Exception as exc:
             email_error = str(exc)
+    else:
+        email_error = (
+            "No email provider configured on Render yet. Add BREVO_API_KEY + BREVO_SENDER_EMAIL "
+            "(free 300/day, works on Render Free Tier) in Render → Environment Variables."
+        )
 
     record_audit(
         db,

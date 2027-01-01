@@ -1,52 +1,157 @@
 from __future__ import annotations
 
+import json
 import os
 import smtplib
 import ssl
+import urllib.error
+import urllib.request
 from email.message import EmailMessage
 
 
+def _clean_env(name: str, default: str = "") -> str:
+    return os.getenv(name, default).strip()
+
+
+def get_email_provider() -> str:
+    """Return active email provider: 'brevo', 'resend', 'smtp', or 'none'."""
+    if _clean_env("BREVO_API_KEY"):
+        return "brevo"
+    if _clean_env("RESEND_API_KEY"):
+        return "resend"
+    if _clean_env("SMTP_USER") and _clean_env("SMTP_PASSWORD"):
+        return "smtp"
+    return "none"
+
+
 def is_smtp_configured() -> bool:
-    return bool(os.getenv("SMTP_USER", "").strip() and os.getenv("SMTP_PASSWORD", "").strip())
+    """True if ANY outbound email provider (Brevo HTTPS, Resend HTTPS, or SMTP) is configured."""
+    return get_email_provider() != "none"
 
 
-def _send_email_message(msg: EmailMessage) -> None:
-    host = os.getenv("SMTP_HOST", "smtp.gmail.com").strip() or "smtp.gmail.com"
-    port = int(os.getenv("SMTP_PORT", "587").strip() or "587")
-    user = os.getenv("SMTP_USER", "").strip()
-    password = os.getenv("SMTP_PASSWORD", "").strip()
+def _send_via_brevo(*, to_email: str, subject: str, html: str, text: str) -> None:
+    api_key = _clean_env("BREVO_API_KEY")
+    sender_email = _clean_env("BREVO_SENDER_EMAIL") or _clean_env("SMTP_FROM") or _clean_env("SMTP_USER")
+    sender_name = _clean_env("EMAIL_SENDER_NAME", "PreLab Toolkit")
+    if not sender_email:
+        raise RuntimeError("BREVO_SENDER_EMAIL is required alongside BREVO_API_KEY in Render Environment Variables.")
+
+    payload = json.dumps({
+        "sender": {"name": sender_name, "email": sender_email},
+        "to": [{"email": to_email}],
+        "subject": subject,
+        "htmlContent": html,
+        "textContent": text,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.brevo.com/v3/smtp/email",
+        data=payload,
+        method="POST",
+        headers={
+            "api-key": api_key,
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            if resp.status >= 300:
+                raise RuntimeError(f"Brevo API returned HTTP {resp.status}.")
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", "replace")[:250]
+        raise RuntimeError(f"Brevo API error ({exc.code}): {body}") from exc
+
+
+def _send_via_resend(*, to_email: str, subject: str, html: str, text: str) -> None:
+    api_key = _clean_env("RESEND_API_KEY")
+    from_addr = _clean_env("RESEND_FROM", "PreLab Toolkit <onboarding@resend.dev>")
+
+    payload = json.dumps({
+        "from": from_addr,
+        "to": [to_email],
+        "subject": subject,
+        "html": html,
+        "text": text,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        "https://api.resend.com/emails",
+        data=payload,
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            if resp.status >= 300:
+                raise RuntimeError(f"Resend API returned HTTP {resp.status}.")
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", "replace")[:250]
+        raise RuntimeError(f"Resend API error ({exc.code}): {body}") from exc
+
+
+def _send_via_smtp(*, to_email: str, subject: str, html: str, text: str) -> None:
+    host = _clean_env("SMTP_HOST", "smtp.gmail.com") or "smtp.gmail.com"
+    port = int(_clean_env("SMTP_PORT", "587") or "587")
+    user = _clean_env("SMTP_USER")
+    # Auto-strip spaces from pasted 16-char Gmail App Passwords
+    password = _clean_env("SMTP_PASSWORD").replace(" ", "")
+    from_addr = _clean_env("SMTP_FROM") or user
 
     if not user or not password:
         raise RuntimeError(
-            "Email service (SMTP_USER / SMTP_PASSWORD) is not configured on the server yet. "
-            "Add SMTP_USER (your Gmail) and SMTP_PASSWORD (a 16-char Google App Password) in Render → Environment Variables."
+            "Email service is not configured on Render. Add BREVO_API_KEY + BREVO_SENDER_EMAIL "
+            "(recommended for Render Free Tier) or SMTP_USER + SMTP_PASSWORD in Render → Environment Variables."
         )
 
+    msg = EmailMessage()
+    msg["Subject"] = subject
+    msg["From"] = f"PreLab Toolkit <{from_addr}>"
+    msg["To"] = to_email
+    msg.set_content(text)
+    msg.add_alternative(html, subtype="html")
+
     context = ssl.create_default_context()
-    if port == 465:
-        with smtplib.SMTP_SSL(host, port, context=context, timeout=20) as server:
-            server.login(user, password)
-            server.send_message(msg)
+    try:
+        if port == 465:
+            with smtplib.SMTP_SSL(host, port, context=context, timeout=15) as server:
+                server.login(user, password)
+                server.send_message(msg)
+        else:
+            with smtplib.SMTP(host, port, timeout=15) as server:
+                server.ehlo()
+                server.starttls(context=context)
+                server.ehlo()
+                server.login(user, password)
+                server.send_message(msg)
+    except (OSError, TimeoutError, smtplib.SMTPException) as exc:
+        raise RuntimeError(
+            f"SMTP failed ({type(exc).__name__}: {exc}). "
+            "Note: Render Free Tier often blocks outbound SMTP ports (587/465). Use BREVO_API_KEY (HTTPS) for reliable delivery."
+        ) from exc
+
+
+def _deliver_email(*, to_email: str, subject: str, html: str, text: str) -> None:
+    provider = get_email_provider()
+    if provider == "brevo":
+        _send_via_brevo(to_email=to_email, subject=subject, html=html, text=text)
+    elif provider == "resend":
+        _send_via_resend(to_email=to_email, subject=subject, html=html, text=text)
+    elif provider == "smtp":
+        _send_via_smtp(to_email=to_email, subject=subject, html=html, text=text)
     else:
-        with smtplib.SMTP(host, port, timeout=20) as server:
-            server.ehlo()
-            server.starttls(context=context)
-            server.ehlo()
-            server.login(user, password)
-            server.send_message(msg)
+        raise RuntimeError(
+            "No email provider configured on Render yet. Add BREVO_API_KEY + BREVO_SENDER_EMAIL "
+            "(free 300/day, works on Render Free Tier) in Render → Environment Variables."
+        )
 
 
 def send_otp_email(*, to_email: str, full_name: str, otp_code: str, expiry_minutes: int = 10) -> None:
-    """Send a 6-digit password reset OTP via SMTP (supports Gmail App Password, Brevo, Zoho, etc.)."""
-    user = os.getenv("SMTP_USER", "").strip()
-    from_addr = os.getenv("SMTP_FROM", "").strip() or user
-
-    msg = EmailMessage()
-    msg["Subject"] = f"PreLab Toolkit — Your Password Reset OTP: {otp_code}"
-    msg["From"] = f"PreLab Toolkit <{from_addr}>"
-    msg["To"] = to_email
-
-    plain = (
+    """Send a 6-digit password reset OTP via Brevo HTTPS API, Resend HTTPS API, or SMTP."""
+    subject = f"PreLab Toolkit — Your Password Reset OTP: {otp_code}"
+    text = (
         f"Hello {full_name},\n\n"
         f"We received a request to reset your PreLab Toolkit password.\n\n"
         f"Your 6-digit OTP code is: {otp_code}\n\n"
@@ -54,8 +159,6 @@ def send_otp_email(*, to_email: str, full_name: str, otp_code: str, expiry_minut
         f"If you did not request a password reset, you can safely ignore this email.\n\n"
         f"— PreLab Toolkit"
     )
-    msg.set_content(plain)
-
     html = f"""
     <div style="font-family:Inter,Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;">
       <h2 style="color:#0a1c2e;margin:0 0 8px 0;">PreLab Toolkit</h2>
@@ -68,8 +171,7 @@ def send_otp_email(*, to_email: str, full_name: str, otp_code: str, expiry_minut
       <p style="color:#64748b;font-size:12px;">If you did not request this password reset, you can safely ignore this email. Your password has not been changed.</p>
     </div>
     """
-    msg.add_alternative(html, subtype="html")
-    _send_email_message(msg)
+    _deliver_email(to_email=to_email, subject=subject, html=html, text=text)
 
 
 def send_project_invite_email(
@@ -84,9 +186,6 @@ def send_project_invite_email(
     expiry_days: int = 7,
 ) -> None:
     """Send a PI/Collaborator invitation email with a direct link to create a PI account (auto role=PI) & accept."""
-    user = os.getenv("SMTP_USER", "").strip()
-    from_addr = os.getenv("SMTP_FROM", "").strip() or user
-
     access_label = "View Only (Safe)" if permission == "view" else "View & Edit"
     cta_label = "Open Invitation & Accept →" if account_exists else "Create PI Account & Accept →"
     note_line = (
@@ -95,12 +194,8 @@ def send_project_invite_email(
         else "New to PreLab Toolkit? Click the button above — your email and <strong>Principal Investigator (PI) role</strong> will be set automatically. Just add your name &amp; password to start viewing immediately."
     )
 
-    msg = EmailMessage()
-    msg["Subject"] = f"{inviter_name} invited you to PreLab Toolkit — {project_title[:60]}"
-    msg["From"] = f"PreLab Toolkit <{from_addr}>"
-    msg["To"] = to_email
-
-    plain = (
+    subject = f"{inviter_name} invited you to PreLab Toolkit — {project_title[:60]}"
+    text = (
         f"Hello,\n\n"
         f"{inviter_name} ({inviter_email}) has invited you to link with their research project on PreLab Toolkit:\n\n"
         f"Project: {project_title}\n"
@@ -111,8 +206,6 @@ def send_project_invite_email(
         f"This private invitation link expires in {expiry_days} days and can be revoked anytime.\n\n"
         f"— PreLab Toolkit"
     )
-    msg.set_content(plain)
-
     html = f"""
     <div style="font-family:Inter,Arial,sans-serif;max-width:520px;margin:0 auto;border:1px solid #e2e8f0;border-radius:14px;overflow:hidden;background:#ffffff;">
       <div style="background:#0a1c2e;padding:20px 24px;">
@@ -141,5 +234,4 @@ def send_project_invite_email(
       </div>
     </div>
     """
-    msg.add_alternative(html, subtype="html")
-    _send_email_message(msg)
+    _deliver_email(to_email=to_email, subject=subject, html=html, text=text)

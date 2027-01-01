@@ -49,6 +49,7 @@ export const ShareProjectModal: React.FC<{
   const [lastInviteResult, setLastInviteResult] = useState<{
     email: string;
     email_sent: boolean;
+    email_error?: string | null;
     invite_url: string;
     account_exists: boolean;
   } | null>(null);
@@ -95,6 +96,7 @@ export const ShareProjectModal: React.FC<{
       const res = await apiFetch<{
         email: string;
         email_sent: boolean;
+        email_error?: string | null;
         invite_url: string;
         account_exists: boolean;
       }>(`/sharing/project/${project.id}/invite`, {
@@ -205,8 +207,13 @@ export const ShareProjectModal: React.FC<{
                   <div className="font-semibold text-teal-900 dark:text-teal-200">
                     {lastInviteResult.email_sent
                       ? `✅ Email sent to ${lastInviteResult.email}!`
-                      : `🔗 Invite link ready for ${lastInviteResult.email} (share via WhatsApp or Email)`}
+                      : `🔗 Invite link ready for ${lastInviteResult.email} (email not sent — copy & share below)`}
                   </div>
+                  {!lastInviteResult.email_sent && lastInviteResult.email_error && (
+                    <div className="text-[11px] text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-700 rounded px-2.5 py-1.5">
+                      <strong>Why email wasn't sent:</strong> {lastInviteResult.email_error}
+                    </div>
+                  )}
                   <div className="text-[11px] text-teal-800 dark:text-teal-300">
                     When your PI opens this link, their role is <strong>automatically set to PI</strong>.
                   </div>
