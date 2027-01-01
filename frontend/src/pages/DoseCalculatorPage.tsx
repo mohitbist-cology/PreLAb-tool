@@ -141,6 +141,19 @@ export const DoseCalculatorPage: React.FC = () => {
     overage_pct: '0',
   });
 
+  // Total Drug Required for Target Weight (g) = (Dose × Target BW [kg] × Animals × Duration) / 1000
+  const [targetDrug, setTargetDrug] = useState({
+    dose: '400',
+    dose_unit: 'mg/kg',
+    target_weight: '250',
+    weight_unit: 'g',
+    num_animals: '6',
+    duration_days: '14',
+    freq_per_day: '1',
+    overage_pct: '0',
+    group_id: '',
+  });
+
   // Dilution C1V1 = C2V2 calculator
   const [dil, setDil] = useState({ c1: '100', v1: '', c2: '20', v2: '10', conc_unit: 'mg/mL', vol_unit: 'mL' });
   const [dilRes, setDilRes] = useState<any>(null);
@@ -748,6 +761,203 @@ export const DoseCalculatorPage: React.FC = () => {
               </div>
             ) : (
               <p className="mt-3 text-xs text-red-600">Enter valid average body weight (&gt; 0 g), number of animals (≥ 1), and std dose (≥ 0).</p>
+            )}
+          </Card>
+        );
+      })()}
+
+      {/* Total Drug Required for Target Weight (in grams) */}
+      {(() => {
+        const doseRaw = Number(targetDrug.dose);
+        const twRaw = Number(targetDrug.target_weight);
+        const n = Number(targetDrug.num_animals);
+        const days = Number(targetDrug.duration_days);
+        const freq = Math.max(1, Number(targetDrug.freq_per_day) || 1);
+        const overPct = Math.max(0, Number(targetDrug.overage_pct) || 0);
+        const valid =
+          targetDrug.dose.trim() !== '' &&
+          targetDrug.target_weight.trim() !== '' &&
+          doseRaw >= 0 &&
+          twRaw > 0 &&
+          n >= 1 &&
+          days >= 1;
+        const doseMgPerKg = targetDrug.dose_unit === 'µg/kg' ? doseRaw / 1000 : doseRaw;
+        const twKg = valid ? (targetDrug.weight_unit === 'kg' ? twRaw : twRaw / 1000) : 0;
+        const perAnimalDayMg = valid ? doseMgPerKg * twKg * freq : 0;
+        const perGroupDayMg = valid ? perAnimalDayMg * n : 0;
+        const totalDrugMg = valid ? doseMgPerKg * twKg * n * days * freq : 0;
+        const totalDrugG = totalDrugMg / 1000;
+        const factor = 1 + overPct / 100;
+        const freqLabel = freq > 1 ? ` × ${freq}/day` : '';
+
+        return (
+          <Card
+            title="Total Drug Required for Target Weight"
+            subtitle="Total Drug Required (g) = (Dose × Target Body Weight [kg] × Total Animals in Group × Duration [days]) ÷ 1000"
+            actions={
+              activeProject && activeProject.groups.length > 0 ? (
+                <div className="w-48">
+                  <Select
+                    value={targetDrug.group_id}
+                    onChange={(e) => {
+                      const gid = e.target.value;
+                      const g = activeProject.groups.find((x) => String(x.id) === gid);
+                      if (!g) {
+                        setTargetDrug((prev) => ({ ...prev, group_id: '' }));
+                        return;
+                      }
+                      const parsed = parseGroupTreatment(g.description, g.name);
+                      setTargetDrug((prev) => ({
+                        ...prev,
+                        group_id: gid,
+                        dose: parsed.prescribed_dose || prev.dose,
+                        dose_unit: parsed.dose_unit,
+                        num_animals: String(g.target_sample_size || prev.num_animals),
+                      }));
+                    }}
+                  >
+                    <option value="">Auto-fill from group…</option>
+                    {activeProject.groups.map((g) => (
+                      <option key={g.id} value={g.id}>
+                        {g.code} — {g.name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              ) : undefined
+            }
+          >
+            <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-3">
+              <div>
+                <FieldLabel>Dose</FieldLabel>
+                <Input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={targetDrug.dose}
+                  onChange={(e) => setTargetDrug({ ...targetDrug, dose: e.target.value })}
+                />
+              </div>
+              <div>
+                <FieldLabel>Dose Unit</FieldLabel>
+                <Select
+                  value={targetDrug.dose_unit}
+                  onChange={(e) => setTargetDrug({ ...targetDrug, dose_unit: e.target.value })}
+                >
+                  <option value="mg/kg">mg/kg</option>
+                  <option value="µg/kg">µg/kg</option>
+                </Select>
+              </div>
+              <div>
+                <FieldLabel>Target Body Weight</FieldLabel>
+                <Input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={targetDrug.target_weight}
+                  onChange={(e) => setTargetDrug({ ...targetDrug, target_weight: e.target.value })}
+                />
+              </div>
+              <div>
+                <FieldLabel>Weight Unit</FieldLabel>
+                <Select
+                  value={targetDrug.weight_unit}
+                  onChange={(e) => setTargetDrug({ ...targetDrug, weight_unit: e.target.value })}
+                >
+                  <option value="g">g</option>
+                  <option value="kg">kg</option>
+                </Select>
+              </div>
+              <div>
+                <FieldLabel>Animals in Group</FieldLabel>
+                <Input
+                  type="number"
+                  step="1"
+                  min="1"
+                  value={targetDrug.num_animals}
+                  onChange={(e) => setTargetDrug({ ...targetDrug, num_animals: e.target.value })}
+                />
+              </div>
+              <div>
+                <FieldLabel>Duration (days)</FieldLabel>
+                <Input
+                  type="number"
+                  step="1"
+                  min="1"
+                  value={targetDrug.duration_days}
+                  onChange={(e) => setTargetDrug({ ...targetDrug, duration_days: e.target.value })}
+                />
+              </div>
+              <div>
+                <FieldLabel>Freq (/day)</FieldLabel>
+                <Input
+                  type="number"
+                  step="1"
+                  min="1"
+                  value={targetDrug.freq_per_day}
+                  onChange={(e) => setTargetDrug({ ...targetDrug, freq_per_day: e.target.value })}
+                />
+              </div>
+              <div>
+                <FieldLabel>Overage (%)</FieldLabel>
+                <Input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={targetDrug.overage_pct}
+                  onChange={(e) => setTargetDrug({ ...targetDrug, overage_pct: e.target.value })}
+                />
+              </div>
+            </div>
+
+            {valid ? (
+              <div className="mt-4 p-4 rounded-lg border bg-navy-900/5 border-teal-300 text-navy-900 dark:bg-teal-900/25 dark:border-teal-700 dark:text-teal-50 text-xs space-y-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
+                  <div>
+                    <div className="text-[11px] opacity-75">Total Drug Required (g)</div>
+                    <div className="text-2xl font-bold text-teal-700 dark:text-teal-300">
+                      {totalDrugG.toFixed(4)} g
+                    </div>
+                    {overPct > 0 && (
+                      <div className="text-[10px] opacity-80">
+                        +{overPct}% overage: <strong>{(totalDrugG * factor).toFixed(4)} g</strong>
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <div className="text-[11px] opacity-75">Total Drug Required (mg)</div>
+                    <div className="text-lg font-bold">
+                      {totalDrugMg.toLocaleString(undefined, { maximumFractionDigits: 2 })} mg
+                    </div>
+                    {overPct > 0 && (
+                      <div className="text-[10px] opacity-80">
+                        +{overPct}%: {(totalDrugMg * factor).toLocaleString(undefined, { maximumFractionDigits: 2 })} mg
+                      </div>
+                    )}
+                  </div>
+                  <div>
+                    <div className="text-[11px] opacity-75">Per Animal / Day</div>
+                    <div className="text-lg font-bold">{perAnimalDayMg.toFixed(4)} mg</div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] opacity-75">Per Group / Day</div>
+                    <div className="text-lg font-bold">{perGroupDayMg.toFixed(4)} mg</div>
+                  </div>
+                </div>
+                <div className="pt-2 border-t border-teal-200 dark:border-teal-800 font-mono text-[12px]">
+                  ({doseMgPerKg} mg/kg × {twKg.toFixed(4)} kg × {n} animals × {days} days{freqLabel}) ÷ 1000 ={' '}
+                  <strong>{totalDrugG.toFixed(4)} g</strong>
+                  {targetDrug.weight_unit === 'g' && (
+                    <span className="ml-2 font-sans text-[11px] opacity-75">
+                      (target weight {targetDrug.target_weight} g = {twKg.toFixed(4)} kg)
+                    </span>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <p className="mt-3 text-xs text-red-600">
+                Enter valid dose (≥ 0), target body weight (&gt; 0), animals in group (≥ 1), and duration (≥ 1 day).
+              </p>
             )}
           </Card>
         );
