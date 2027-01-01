@@ -543,6 +543,61 @@ def execute_undo(db: Session, entry: UndoEntry, user: User) -> dict[str, Any]:
         db.flush()
         _restore_dose_plan_statuses(db, entry.project_id, touched_gids)
 
+    elif t == "weights_records_edited":
+        touched_gids: set[int] = set()
+        touched_sids: set[int] = set()
+        for item in snap.get("prev_records", []):
+            rec = db.query(BodyWeightRecord).filter(BodyWeightRecord.id == item["id"]).first()
+            if rec:
+                rec.recorded_at = _parse_dt(item["recorded_at"])
+                rec.weight_g = item["weight_g"]
+                touched_sids.add(rec.subject_id)
+        if touched_sids:
+            db.flush()
+            for s in db.query(Subject).filter(Subject.id.in_(touched_sids)).all():
+                latest = (
+                    db.query(BodyWeightRecord)
+                    .filter(BodyWeightRecord.subject_id == s.id)
+                    .order_by(BodyWeightRecord.recorded_at.desc(), BodyWeightRecord.id.desc())
+                    .first()
+                )
+                if latest:
+                    s.latest_weight_g = latest.weight_g
+                if s.group_id:
+                    touched_gids.add(s.group_id)
+        db.flush()
+        _restore_dose_plan_statuses(db, entry.project_id, touched_gids)
+
+    elif t == "weights_records_deleted":
+        touched_gids: set[int] = set()
+        touched_sids: set[int] = set()
+        for item in snap.get("deleted_records", []):
+            subj = db.query(Subject).filter(Subject.id == item["subject_id"]).first()
+            if not subj:
+                continue
+            db.add(BodyWeightRecord(
+                subject_id=item["subject_id"],
+                weight_g=item["weight_g"],
+                recorded_at=_parse_dt(item["recorded_at"]),
+                recorded_by_id=item.get("recorded_by_id"),
+                notes=item.get("notes"),
+            ))
+            touched_sids.add(item["subject_id"])
+        if touched_sids:
+            db.flush()
+            for s in db.query(Subject).filter(Subject.id.in_(touched_sids)).all():
+                latest = (
+                    db.query(BodyWeightRecord)
+                    .filter(BodyWeightRecord.subject_id == s.id)
+                    .order_by(BodyWeightRecord.recorded_at.desc(), BodyWeightRecord.id.desc())
+                    .first()
+                )
+                s.latest_weight_g = latest.weight_g if latest else s.baseline_weight_g
+                if s.group_id:
+                    touched_gids.add(s.group_id)
+        db.flush()
+        _restore_dose_plan_statuses(db, entry.project_id, touched_gids)
+
     elif t == "dose_plan_created":
         plan = db.query(DosePlan).filter(DosePlan.id == snap["plan_id"]).first()
         if plan:

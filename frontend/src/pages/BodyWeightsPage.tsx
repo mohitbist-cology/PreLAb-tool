@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Download, Save, Scale } from 'lucide-react';
+import { AlertTriangle, Calendar, Download, Pencil, Save, Scale, Trash2 } from 'lucide-react';
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { apiDownload, apiFetch } from '../api';
 import { useApp } from '../context/AppContext';
-import { Badge, Button, Card, EmptyState, FieldLabel, Input, Select } from '../components/ui';
+import { Badge, Button, Card, EmptyState, FieldLabel, Input, Modal, Select } from '../components/ui';
 
 interface WeightRow {
   subject_id: number;
@@ -44,6 +44,20 @@ export const BodyWeightsPage: React.FC = () => {
   const [sessionLabel, setSessionLabel] = useState<string>('');
   const [draftWeights, setDraftWeights] = useState<Record<number, string>>({});
   const [saving, setSaving] = useState(false);
+
+  // Edit entire date column modal
+  const [dateModal, setDateModal] = useState<{ oldDate: string; newDate: string } | null>(null);
+  const [renamingDate, setRenamingDate] = useState(false);
+
+  // Edit single weight entry modal (date + weight)
+  const [entryModal, setEntryModal] = useState<{
+    id: number;
+    animalId: string;
+    date: string;
+    weight_g: string;
+    notes: string;
+  } | null>(null);
+  const [savingEntry, setSavingEntry] = useState(false);
 
   const canEdit = user?.role === 'PI' || user?.role === 'Researcher';
 
@@ -89,19 +103,120 @@ export const BodyWeightsPage: React.FC = () => {
     return Array.from(s).sort();
   }, [rows, viewMode]);
 
-  // Map (subject_id -> bucket -> latest weight in that bucket)
-  const matrix = useMemo(() => {
-    const out: Record<number, Record<string, number>> = {};
+  // Map (subject_id -> bucket -> latest record in that bucket)
+  const matrixRecords = useMemo(() => {
+    const out: Record<number, Record<string, { id: number; weight_g: number; date: string; notes?: string | null }>> = {};
     for (const r of rows) {
-      const m: Record<string, number> = {};
+      const m: Record<string, { id: number; weight_g: number; date: string; notes?: string | null }> = {};
       for (const rec of r.records) {
         const key = viewMode === 'daily' ? rec.date : getIsoWeekLabel(rec.date);
-        m[key] = rec.weight_g;
+        m[key] = rec;
       }
       out[r.subject_id] = m;
     }
     return out;
   }, [rows, viewMode]);
+
+  // Map (subject_id -> bucket -> latest weight in that bucket)
+  const matrix = useMemo(() => {
+    const out: Record<number, Record<string, number>> = {};
+    for (const [sid, m] of Object.entries(matrixRecords)) {
+      const nums: Record<string, number> = {};
+      for (const [k, rec] of Object.entries(m)) {
+        nums[k] = rec.weight_g;
+      }
+      out[Number(sid)] = nums;
+    }
+    return out;
+  }, [matrixRecords]);
+
+  const handleRenameDate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeProject || !dateModal) return;
+    if (!dateModal.newDate || dateModal.newDate === dateModal.oldDate) {
+      setDateModal(null);
+      return;
+    }
+    setRenamingDate(true);
+    try {
+      const res = await apiFetch<{ updated: number }>(`/subjects/project/${activeProject.id}/weights/rename-date`, {
+        method: 'PUT',
+        body: JSON.stringify({ old_date: dateModal.oldDate, new_date: dateModal.newDate }),
+      });
+      toast(`Moved ${res.updated} weight entry(ies) from ${dateModal.oldDate} to ${dateModal.newDate}`, 'success');
+      setDateModal(null);
+      await load();
+    } catch (err: any) {
+      toast(err.message, 'error');
+    } finally {
+      setRenamingDate(false);
+    }
+  };
+
+  const handleSaveEntry = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!entryModal) return;
+    if (!entryModal.weight_g || Number(entryModal.weight_g) <= 0) {
+      toast('Enter a valid weight (> 0 g).', 'error');
+      return;
+    }
+    setSavingEntry(true);
+    try {
+      await apiFetch(`/subjects/weights/${entryModal.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          recorded_date: entryModal.date,
+          weight_g: Number(entryModal.weight_g),
+          notes: entryModal.notes,
+        }),
+      });
+      toast(`Updated ${entryModal.animalId} weight entry (${entryModal.date})`, 'success');
+      setEntryModal(null);
+      await load();
+    } catch (err: any) {
+      toast(err.message, 'error');
+    } finally {
+      setSavingEntry(false);
+    }
+  };
+
+  const handleDeleteDate = async () => {
+    if (!activeProject || !dateModal) return;
+    if (!window.confirm(`Delete ALL body weight readings recorded on ${dateModal.oldDate}? (You can Undo within 1 minute.)`)) {
+      return;
+    }
+    setRenamingDate(true);
+    try {
+      const res = await apiFetch<{ deleted: number }>(`/subjects/project/${activeProject.id}/weights/date/${dateModal.oldDate}`, {
+        method: 'DELETE',
+      });
+      toast(`Deleted ${res.deleted} weight entry(ies) from ${dateModal.oldDate}`, 'success');
+      setDateModal(null);
+      await load();
+    } catch (err: any) {
+      toast(err.message, 'error');
+    } finally {
+      setRenamingDate(false);
+    }
+  };
+
+  const handleDeleteEntry = async () => {
+    if (!entryModal) return;
+    if (!window.confirm(`Delete weight entry (${entryModal.weight_g} g on ${entryModal.date}) for ${entryModal.animalId}?`)) {
+      return;
+    }
+    setSavingEntry(true);
+    try {
+      await apiFetch(`/subjects/weights/${entryModal.id}`, { method: 'DELETE' });
+      toast(`Deleted weight entry for ${entryModal.animalId} (${entryModal.date})`, 'success');
+      setEntryModal(null);
+      await load();
+    } catch (err: any) {
+      toast(err.message, 'error');
+    } finally {
+      setSavingEntry(false);
+    }
+  };
 
   // Group mean trend chart data
   const chartData = useMemo(() => {
@@ -301,7 +416,21 @@ export const BodyWeightsPage: React.FC = () => {
                   <th className="py-2 pr-3">Latest (g)</th>
                   <th className="py-2 pr-3">Δ / % Change</th>
                   {buckets.map((b) => (
-                    <th key={b} className="py-2 pr-3 whitespace-nowrap font-mono text-[11px]">{b}</th>
+                    <th key={b} className="py-2 pr-3 whitespace-nowrap font-mono text-[11px]">
+                      <div className="inline-flex items-center gap-1">
+                        <span>{b}</span>
+                        {canEdit && viewMode === 'daily' && (
+                          <button
+                            type="button"
+                            onClick={() => setDateModal({ oldDate: b, newDate: b })}
+                            title={`Edit date column ${b}`}
+                            className="p-0.5 rounded text-slate-400 hover:text-teal-600 dark:hover:text-teal-300 hover:bg-slate-100 dark:hover:bg-navy-800"
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    </th>
                   ))}
                   {canEdit && <th className="py-2 pl-2 whitespace-nowrap text-teal-700 dark:text-teal-300">New Wt (g)</th>}
                 </tr>
@@ -341,11 +470,37 @@ export const BodyWeightsPage: React.FC = () => {
                           {r.pct_change.toFixed(1)}%)
                         </span>
                       </td>
-                      {buckets.map((b) => (
-                        <td key={b} className="py-2 pr-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
-                          {matrix[r.subject_id]?.[b] !== undefined ? matrix[r.subject_id][b].toFixed(1) : '—'}
-                        </td>
-                      ))}
+                      {buckets.map((b) => {
+                        const rec = matrixRecords[r.subject_id]?.[b];
+                        return (
+                          <td key={b} className="py-2 pr-3 text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                            {rec ? (
+                              canEdit ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEntryModal({
+                                      id: rec.id,
+                                      animalId: r.animal_id,
+                                      date: rec.date,
+                                      weight_g: String(rec.weight_g),
+                                      notes: rec.notes || '',
+                                    })
+                                  }
+                                  title="Click to edit date or weight"
+                                  className="hover:text-teal-600 dark:hover:text-teal-300 hover:underline decoration-dotted underline-offset-2"
+                                >
+                                  {rec.weight_g.toFixed(1)}
+                                </button>
+                              ) : (
+                                rec.weight_g.toFixed(1)
+                              )
+                            ) : (
+                              '—'
+                            )}
+                          </td>
+                        );
+                      })}
                       {canEdit && (
                         <td className="py-1.5 pl-2 min-w-[96px]">
                           <Input
@@ -368,6 +523,119 @@ export const BodyWeightsPage: React.FC = () => {
           </div>
         )}
       </Card>
+
+      {/* Edit Date Column Modal */}
+      <Modal
+        open={Boolean(dateModal)}
+        onClose={() => setDateModal(null)}
+        title="Edit Body Weight Date"
+      >
+        {dateModal && (
+          <form onSubmit={handleRenameDate} className="space-y-4">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Move all readings from this date column to a new date (if the target date already exists, columns merge automatically).
+            </p>
+            <div className="p-3 rounded-lg bg-slate-50 dark:bg-navy-950 border border-slate-200 dark:border-navy-700 text-xs flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-teal-600 shrink-0" />
+              <span>
+                Current date column: <strong className="font-mono">{dateModal.oldDate}</strong>
+              </span>
+            </div>
+            <div>
+              <FieldLabel>New Date *</FieldLabel>
+              <Input
+                type="date"
+                required
+                value={dateModal.newDate}
+                onChange={(e) => setDateModal({ ...dateModal, newDate: e.target.value })}
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-2">
+              <Button
+                variant="outline"
+                type="button"
+                disabled={renamingDate}
+                onClick={handleDeleteDate}
+                className="text-red-600 border-red-300 hover:bg-red-50 dark:text-red-400 dark:border-red-800 dark:hover:bg-red-900/30"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Delete Date
+              </Button>
+              <div className="flex gap-2">
+                <Button variant="outline" type="button" onClick={() => setDateModal(null)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={renamingDate}>
+                  {renamingDate ? 'Updating…' : 'Update Date'}
+                </Button>
+              </div>
+            </div>
+          </form>
+        )}
+      </Modal>
+
+      {/* Edit Single Weight Entry Modal */}
+      <Modal
+        open={Boolean(entryModal)}
+        onClose={() => setEntryModal(null)}
+        title={entryModal ? `Edit Weight — ${entryModal.animalId}` : 'Edit Weight'}
+      >
+        {entryModal && (
+          <form onSubmit={handleSaveEntry} className="space-y-4">
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Correct this animal's recorded date or body weight. Dose plans recalculate automatically.
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <FieldLabel>Date *</FieldLabel>
+                <Input
+                  type="date"
+                  required
+                  value={entryModal.date}
+                  onChange={(e) => setEntryModal({ ...entryModal, date: e.target.value })}
+                />
+              </div>
+              <div>
+                <FieldLabel>Body Weight (g) *</FieldLabel>
+                <Input
+                  type="number"
+                  step="any"
+                  min="0.01"
+                  required
+                  value={entryModal.weight_g}
+                  onChange={(e) => setEntryModal({ ...entryModal, weight_g: e.target.value })}
+                />
+              </div>
+            </div>
+            <div>
+              <FieldLabel>Notes (optional)</FieldLabel>
+              <Input
+                value={entryModal.notes}
+                onChange={(e) => setEntryModal({ ...entryModal, notes: e.target.value })}
+                placeholder="e.g., Corrected baseline entry date"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-2 pt-2">
+              <Button
+                variant="outline"
+                type="button"
+                disabled={savingEntry}
+                onClick={handleDeleteEntry}
+                className="text-red-600 border-red-300 hover:bg-red-50 dark:text-red-400 dark:border-red-800 dark:hover:bg-red-900/30"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> Delete Entry
+              </Button>
+              <div className="flex gap-2">
+                <Button variant="outline" type="button" onClick={() => setEntryModal(null)}>
+                  Cancel
+                </Button>
+                <Button type="submit" disabled={savingEntry}>
+                  {savingEntry ? 'Saving…' : 'Save Changes'}
+                </Button>
+              </div>
+            </div>
+          </form>
+        )}
+      </Modal>
     </div>
   );
 };

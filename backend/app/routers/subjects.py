@@ -705,6 +705,296 @@ def record_batch_body_weights(
     return {"saved": saved, "recorded_date": recorded_dt.strftime("%Y-%m-%d")}
 
 
+def _sync_latest_weights(db: Session, project_id: int, subject_ids: set[int]) -> None:
+    if not subject_ids:
+        return
+    touched_groups: set[int] = set()
+    for s in db.query(Subject).filter(Subject.id.in_(subject_ids), Subject.project_id == project_id).all():
+        latest = (
+            db.query(BodyWeightRecord)
+            .filter(BodyWeightRecord.subject_id == s.id)
+            .order_by(BodyWeightRecord.recorded_at.desc(), BodyWeightRecord.id.desc())
+            .first()
+        )
+        if latest:
+            s.latest_weight_g = latest.weight_g
+        else:
+            s.latest_weight_g = s.baseline_weight_g
+        if s.group_id:
+            touched_groups.add(s.group_id)
+    db.flush()
+    for gid in touched_groups:
+        _refresh_dose_plan_status(db, project_id, gid)
+
+
+@router.put("/project/{project_id}/weights/rename-date")
+def rename_body_weight_date(
+    project_id: int,
+    payload: dict[str, Any],
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("PI", "Researcher")),
+):
+    """Move all body weight records from old_date (YYYY-MM-DD) to new_date (YYYY-MM-DD)."""
+    get_owned_project_or_404(db, project_id, current_user)
+    old_str = str(payload.get("old_date") or "").strip()[:10]
+    new_str = str(payload.get("new_date") or "").strip()[:10]
+    try:
+        old_d = date.fromisoformat(old_str)
+        new_d = date.fromisoformat(new_str)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD.") from exc
+    if old_d == new_d:
+        return {"updated": 0, "old_date": old_str, "new_date": new_str}
+
+    subj_ids = [r[0] for r in db.query(Subject.id).filter(Subject.project_id == project_id).all()]
+    if not subj_ids:
+        return {"updated": 0, "old_date": old_str, "new_date": new_str}
+
+    day_start = datetime(old_d.year, old_d.month, old_d.day, 0, 0, 0, tzinfo=timezone.utc)
+    day_end = datetime(old_d.year, old_d.month, old_d.day, 23, 59, 59, 999999, tzinfo=timezone.utc)
+    recs = (
+        db.query(BodyWeightRecord)
+        .filter(
+            BodyWeightRecord.subject_id.in_(subj_ids),
+            BodyWeightRecord.recorded_at >= day_start,
+            BodyWeightRecord.recorded_at <= day_end,
+        )
+        .all()
+    )
+    if not recs:
+        raise HTTPException(status_code=404, detail=f"No body weight records found on {old_str}.")
+
+    prev_records = [
+        {"id": r.id, "recorded_at": r.recorded_at.isoformat(), "weight_g": r.weight_g}
+        for r in recs
+    ]
+    target_dt = datetime(new_d.year, new_d.month, new_d.day, 12, 0, 0, tzinfo=timezone.utc)
+    touched_sids: set[int] = set()
+    for r in recs:
+        r.recorded_at = target_dt
+        touched_sids.add(r.subject_id)
+    db.flush()
+    _sync_latest_weights(db, project_id, touched_sids)
+
+    record_undo(
+        db,
+        user=current_user,
+        project_id=project_id,
+        tab="weights",
+        label=f"Changed weight date {old_str} → {new_str} ({len(recs)} entries)",
+        action_type="weights_records_edited",
+        snapshot={"prev_records": prev_records},
+    )
+    record_audit(
+        db,
+        action="BODY_WEIGHT_DATE_UPDATED",
+        entity_type="Project",
+        entity_id=project_id,
+        project_id=project_id,
+        user=current_user,
+        details={"old_date": old_str, "new_date": new_str, "updated_count": len(recs)},
+    )
+    db.commit()
+    return {"updated": len(recs), "old_date": old_str, "new_date": new_str}
+
+
+@router.put("/weights/{record_id}")
+def update_body_weight_record(
+    record_id: int,
+    payload: dict[str, Any],
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("PI", "Researcher")),
+):
+    """Edit an individual body weight record's date and/or weight (g)."""
+    rec = db.query(BodyWeightRecord).filter(BodyWeightRecord.id == record_id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Body weight record not found.")
+    subj = db.query(Subject).filter(Subject.id == rec.subject_id).first()
+    if not subj:
+        raise HTTPException(status_code=404, detail="Animal not found.")
+    get_owned_project_or_404(db, subj.project_id, current_user)
+
+    prev = {"id": rec.id, "recorded_at": rec.recorded_at.isoformat(), "weight_g": rec.weight_g}
+    old_date_str = rec.recorded_at.strftime("%Y-%m-%d")
+
+    if payload.get("recorded_date"):
+        new_str = str(payload["recorded_date"]).strip()[:10]
+        try:
+            nd = date.fromisoformat(new_str)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD.") from exc
+        rec.recorded_at = datetime(nd.year, nd.month, nd.day, 12, 0, 0, tzinfo=timezone.utc)
+
+    if payload.get("weight_g") not in (None, ""):
+        try:
+            wt = float(payload["weight_g"])
+            if wt <= 0:
+                raise ValueError()
+        except (ValueError, TypeError) as exc:
+            raise HTTPException(status_code=400, detail="Weight must be greater than 0 g.") from exc
+        rec.weight_g = wt
+
+    if "notes" in payload:
+        rec.notes = str(payload["notes"] or "").strip() or None
+
+    db.flush()
+    _sync_latest_weights(db, subj.project_id, {subj.id})
+
+    new_date_str = rec.recorded_at.strftime("%Y-%m-%d")
+    record_undo(
+        db,
+        user=current_user,
+        project_id=subj.project_id,
+        tab="weights",
+        label=f"Edited weight for '{subj.animal_id}' ({old_date_str} → {new_date_str})",
+        action_type="weights_records_edited",
+        snapshot={"prev_records": [prev]},
+    )
+    record_audit(
+        db,
+        action="BODY_WEIGHT_RECORD_UPDATED",
+        entity_type="BodyWeightRecord",
+        entity_id=rec.id,
+        project_id=subj.project_id,
+        user=current_user,
+        details={
+            "animal_id": subj.animal_id,
+            "previous": prev,
+            "new_date": new_date_str,
+            "new_weight_g": rec.weight_g,
+        },
+    )
+    db.commit()
+    return {
+        "id": rec.id,
+        "subject_id": subj.id,
+        "weight_g": rec.weight_g,
+        "date": new_date_str,
+    }
+
+
+@router.delete("/project/{project_id}/weights/date/{target_date}")
+def delete_body_weight_date(
+    project_id: int,
+    target_date: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("PI", "Researcher")),
+):
+    """Delete all body weight records on target_date (YYYY-MM-DD) with 1-minute Undo support."""
+    get_owned_project_or_404(db, project_id, current_user)
+    d_str = str(target_date or "").strip()[:10]
+    try:
+        d_obj = date.fromisoformat(d_str)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid date format. Use YYYY-MM-DD.") from exc
+
+    subj_ids = [r[0] for r in db.query(Subject.id).filter(Subject.project_id == project_id).all()]
+    if not subj_ids:
+        raise HTTPException(status_code=404, detail=f"No body weight records found on {d_str}.")
+
+    day_start = datetime(d_obj.year, d_obj.month, d_obj.day, 0, 0, 0, tzinfo=timezone.utc)
+    day_end = datetime(d_obj.year, d_obj.month, d_obj.day, 23, 59, 59, 999999, tzinfo=timezone.utc)
+    recs = (
+        db.query(BodyWeightRecord)
+        .filter(
+            BodyWeightRecord.subject_id.in_(subj_ids),
+            BodyWeightRecord.recorded_at >= day_start,
+            BodyWeightRecord.recorded_at <= day_end,
+        )
+        .all()
+    )
+    if not recs:
+        raise HTTPException(status_code=404, detail=f"No body weight records found on {d_str}.")
+
+    deleted_snap = [
+        {
+            "subject_id": r.subject_id,
+            "weight_g": r.weight_g,
+            "recorded_at": r.recorded_at.isoformat(),
+            "recorded_by_id": r.recorded_by_id,
+            "notes": r.notes,
+        }
+        for r in recs
+    ]
+    touched_sids = {r.subject_id for r in recs}
+    for r in recs:
+        db.delete(r)
+    db.flush()
+    _sync_latest_weights(db, project_id, touched_sids)
+
+    record_undo(
+        db,
+        user=current_user,
+        project_id=project_id,
+        tab="weights",
+        label=f"Deleted weight date {d_str} ({len(deleted_snap)} entries)",
+        action_type="weights_records_deleted",
+        snapshot={"deleted_records": deleted_snap},
+    )
+    record_audit(
+        db,
+        action="BODY_WEIGHT_DATE_DELETED",
+        entity_type="Project",
+        entity_id=project_id,
+        project_id=project_id,
+        user=current_user,
+        details={"date": d_str, "deleted_count": len(deleted_snap)},
+    )
+    db.commit()
+    return {"deleted": len(deleted_snap), "date": d_str}
+
+
+@router.delete("/weights/{record_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_body_weight_record(
+    record_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_roles("PI", "Researcher")),
+):
+    """Delete a single body weight record with 1-minute Undo support."""
+    rec = db.query(BodyWeightRecord).filter(BodyWeightRecord.id == record_id).first()
+    if not rec:
+        raise HTTPException(status_code=404, detail="Body weight record not found.")
+    subj = db.query(Subject).filter(Subject.id == rec.subject_id).first()
+    if not subj:
+        raise HTTPException(status_code=404, detail="Animal not found.")
+    get_owned_project_or_404(db, subj.project_id, current_user)
+
+    d_str = rec.recorded_at.strftime("%Y-%m-%d")
+    deleted_snap = [
+        {
+            "subject_id": rec.subject_id,
+            "weight_g": rec.weight_g,
+            "recorded_at": rec.recorded_at.isoformat(),
+            "recorded_by_id": rec.recorded_by_id,
+            "notes": rec.notes,
+        }
+    ]
+    pid, sid, aid, wt = subj.project_id, subj.id, subj.animal_id, rec.weight_g
+    db.delete(rec)
+    db.flush()
+    _sync_latest_weights(db, pid, {sid})
+
+    record_undo(
+        db,
+        user=current_user,
+        project_id=pid,
+        tab="weights",
+        label=f"Deleted weight {wt:g} g for '{aid}' ({d_str})",
+        action_type="weights_records_deleted",
+        snapshot={"deleted_records": deleted_snap},
+    )
+    record_audit(
+        db,
+        action="BODY_WEIGHT_RECORD_DELETED",
+        entity_type="BodyWeightRecord",
+        entity_id=record_id,
+        project_id=pid,
+        user=current_user,
+        details={"animal_id": aid, "date": d_str, "weight_g": wt},
+    )
+    db.commit()
+
+
 @router.get("/{subject_id}/history")
 def get_subject_history(
     subject_id: int,

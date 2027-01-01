@@ -198,3 +198,76 @@ def test_undo_expires_after_one_minute_and_resets_on_login_or_clear():
         assert client.get("/api/v1/undo/latest", headers=h2).json()["available"] is False
 
         client.delete(f"/api/v1/projects/{pid}", headers=h2)
+
+
+def test_edit_body_weight_dates_and_undo():
+    with TestClient(app) as client:
+        headers = _register(client, "PI")
+        p = client.post(
+            "/api/v1/projects",
+            headers=headers,
+            json={
+                "title": "Date Edit Study",
+                "pi_name": "Dr. Date",
+                "groups": [{"name": "NC", "code": "NC", "target_sample_size": 2, "color": "#0f766e"}],
+            },
+        ).json()
+        pid, gid = p["id"], p["groups"][0]["id"]
+        s1 = client.post(
+            f"/api/v1/subjects/project/{pid}",
+            headers=headers,
+            json={"animal_id": "NC-01", "species": "Rat", "strain": "Wistar", "sex": "Male", "baseline_weight_g": 200.0, "group_id": gid},
+        ).json()
+        s2 = client.post(
+            f"/api/v1/subjects/project/{pid}",
+            headers=headers,
+            json={"animal_id": "NC-02", "species": "Rat", "strain": "Wistar", "sex": "Male", "baseline_weight_g": 210.0, "group_id": gid},
+        ).json()
+
+        # Put s1 on 2026-12-31 and s2 on 2027-01-05 (distinct from today's baseline date)
+        client.post(f"/api/v1/subjects/project/{pid}/weights/batch", headers=headers, json={"recorded_date": "2026-12-31", "entries": [{"subject_id": s1["id"], "weight_g": 205.0}]})
+        client.post(f"/api/v1/subjects/project/{pid}/weights/batch", headers=headers, json={"recorded_date": "2027-01-05", "entries": [{"subject_id": s2["id"], "weight_g": 218.0}]})
+
+        # Rename entire 2027-01-05 column -> 2026-12-31
+        rn = client.put(
+            f"/api/v1/subjects/project/{pid}/weights/rename-date",
+            headers=headers,
+            json={"old_date": "2027-01-05", "new_date": "2026-12-31"},
+        )
+        assert rn.status_code == 200, rn.text
+        assert rn.json()["updated"] == 1
+
+        w_rows = client.get(f"/api/v1/subjects/project/{pid}/weights", headers=headers).json()
+        s2_dates = [r["date"] for r in w_rows[1]["records"]]
+        assert "2026-12-31" in s2_dates
+        assert "2027-01-05" not in s2_dates
+
+        # Undo restores 2027-01-05
+        u = client.post("/api/v1/undo/pop", headers=headers)
+        assert u.status_code == 200, u.text
+        w_rows_after = client.get(f"/api/v1/subjects/project/{pid}/weights", headers=headers).json()
+        assert "2027-01-05" in [r["date"] for r in w_rows_after[1]["records"]]
+
+        # Edit single record date + weight
+        target_rec_id = [r["id"] for r in w_rows_after[1]["records"] if r["date"] == "2027-01-05"][0]
+        ed = client.put(
+            f"/api/v1/subjects/weights/{target_rec_id}",
+            headers=headers,
+            json={"recorded_date": "2026-12-31", "weight_g": 222.5},
+        )
+        assert ed.status_code == 200, ed.text
+        assert ed.json()["date"] == "2026-12-31"
+        assert ed.json()["weight_g"] == 222.5
+
+        # Delete entire 2026-12-31 column -> Undo restores it
+        dl = client.delete(f"/api/v1/subjects/project/{pid}/weights/date/2026-12-31", headers=headers)
+        assert dl.status_code == 200, dl.text
+        assert dl.json()["deleted"] == 2
+        w_after_del = client.get(f"/api/v1/subjects/project/{pid}/weights", headers=headers).json()
+        assert "2026-12-31" not in [r["date"] for r in w_after_del[0]["records"]]
+
+        assert client.post("/api/v1/undo/pop", headers=headers).status_code == 200
+        w_after_undo = client.get(f"/api/v1/subjects/project/{pid}/weights", headers=headers).json()
+        assert "2026-12-31" in [r["date"] for r in w_after_undo[0]["records"]]
+
+        client.delete(f"/api/v1/projects/{pid}", headers=headers)
