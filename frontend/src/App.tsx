@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect } from 'react';
+import { apiFetch } from './api';
 import { AppProvider, useApp } from './context/AppContext';
 import { Layout } from './components/Layout';
 import { AuthPage } from './pages/AuthPage';
@@ -16,7 +17,32 @@ import { AuditTrailPage } from './pages/AuditTrailPage';
 import { SettingsPage } from './pages/SettingsPage';
 
 const AppShell: React.FC = () => {
-  const { user, authLoading, route } = useApp();
+  const { user, authLoading, route, refreshProjects, refreshPendingInvites, setActiveProjectId, setRoute, toast } = useApp();
+
+  // If an already-signed-in user opens an ?invite=<token> link, accept & link immediately
+  useEffect(() => {
+    if (!user) return;
+    const params = new URLSearchParams(window.location.search);
+    const tok = params.get('invite');
+    if (!tok) return;
+    const cleanUrl = () => {
+      const u = new URL(window.location.href);
+      u.searchParams.delete('invite');
+      window.history.replaceState({}, '', u.pathname + u.search);
+    };
+    apiFetch<{ project_id: number }>(`/sharing/invite-link/${encodeURIComponent(tok)}/accept`, { method: 'POST' })
+      .then(async (res) => {
+        cleanUrl();
+        await Promise.all([refreshProjects(), refreshPendingInvites()]);
+        setActiveProjectId(res.project_id);
+        setRoute('projects');
+        toast('Invitation accepted! Project linked to your workspace.', 'success');
+      })
+      .catch((err: any) => {
+        cleanUrl();
+        toast(err?.message || 'Could not accept invitation link.', 'error');
+      });
+  }, [user?.id]);
 
   if (authLoading) {
     return (

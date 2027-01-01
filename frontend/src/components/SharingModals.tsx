@@ -27,6 +27,17 @@ interface LabCodeRow {
   created_at?: string | null;
 }
 
+interface EmailInviteRow {
+  id: number;
+  project_id: number;
+  email: string;
+  permission: 'view' | 'edit';
+  status: string;
+  email_sent: boolean;
+  invite_url: string;
+  expires_at?: string | null;
+}
+
 export const ShareProjectModal: React.FC<{
   open: boolean;
   onClose: () => void;
@@ -34,6 +45,14 @@ export const ShareProjectModal: React.FC<{
 }> = ({ open, onClose, project }) => {
   const { toast } = useApp();
   const [members, setMembers] = useState<MemberRow[]>([]);
+  const [emailInvites, setEmailInvites] = useState<EmailInviteRow[]>([]);
+  const [lastInviteResult, setLastInviteResult] = useState<{
+    email: string;
+    email_sent: boolean;
+    invite_url: string;
+    account_exists: boolean;
+  } | null>(null);
+  const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   const [ownerInfo, setOwnerInfo] = useState<{ full_name: string; email: string; role: string } | null>(null);
   const [isOwner, setIsOwner] = useState(false);
   const [email, setEmail] = useState('');
@@ -49,8 +68,10 @@ export const ShareProjectModal: React.FC<{
         is_owner: boolean;
         owner: { full_name: string; email: string; role: string };
         members: MemberRow[];
+        pending_email_invites?: EmailInviteRow[];
       }>(`/sharing/project/${project.id}/members`);
       setMembers(res.members);
+      setEmailInvites(res.pending_email_invites || []);
       setOwnerInfo(res.owner);
       setIsOwner(res.is_owner);
     } catch (err: any) {
@@ -71,11 +92,22 @@ export const ShareProjectModal: React.FC<{
     if (!project || !email.trim()) return;
     setSending(true);
     try {
-      await apiFetch(`/sharing/project/${project.id}/invite`, {
+      const res = await apiFetch<{
+        email: string;
+        email_sent: boolean;
+        invite_url: string;
+        account_exists: boolean;
+      }>(`/sharing/project/${project.id}/invite`, {
         method: 'POST',
         body: JSON.stringify({ email: email.trim(), permission }),
       });
-      toast(`Invitation sent to ${email.trim()} (${permission === 'view' ? 'View Only' : 'View & Edit'})`, 'success');
+      setLastInviteResult(res);
+      toast(
+        res.email_sent
+          ? `Invitation email sent to ${res.email}!`
+          : `Invite link created for ${res.email} — copy & send on WhatsApp/Email!`,
+        'success'
+      );
       setEmail('');
       await loadMembers();
     } catch (err: any) {
@@ -83,6 +115,25 @@ export const ShareProjectModal: React.FC<{
     } finally {
       setSending(false);
     }
+  };
+
+  const handleRevokeEmailInvite = async (inv: EmailInviteRow) => {
+    if (!project) return;
+    if (!window.confirm(`Revoke invitation link sent to ${inv.email}?`)) return;
+    try {
+      await apiFetch(`/sharing/project/${project.id}/invites/${inv.id}`, { method: 'DELETE' });
+      toast(`Revoked invite link for ${inv.email}`, 'success');
+      await loadMembers();
+    } catch (err: any) {
+      toast(err.message, 'error');
+    }
+  };
+
+  const copyInviteUrl = (url: string) => {
+    navigator.clipboard?.writeText(url);
+    setCopiedUrl(url);
+    toast('Invite link copied!', 'success');
+    setTimeout(() => setCopiedUrl(null), 2000);
   };
 
   const handleChangePerm = async (memberId: number, newPerm: 'view' | 'edit') => {
@@ -123,29 +174,51 @@ export const ShareProjectModal: React.FC<{
           </div>
 
           {isOwner && (
-            <form onSubmit={handleInvite} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-              <div className="sm:col-span-6">
-                <FieldLabel>PI / Collaborator Registered Email *</FieldLabel>
-                <Input
-                  type="email"
-                  required
-                  placeholder="pi@university.edu"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
+            <form onSubmit={handleInvite} className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                <div className="sm:col-span-6">
+                  <FieldLabel>PI Email Address (Works even if not registered yet!) *</FieldLabel>
+                  <Input
+                    type="email"
+                    required
+                    placeholder="pi@university.edu"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </div>
+                <div className="sm:col-span-3">
+                  <FieldLabel>Access Level</FieldLabel>
+                  <Select value={permission} onChange={(e) => setPermission(e.target.value as 'view' | 'edit')}>
+                    <option value="view">View Only (Safe)</option>
+                    <option value="edit">View &amp; Edit</option>
+                  </Select>
+                </div>
+                <div className="sm:col-span-3">
+                  <Button type="submit" disabled={sending} className="w-full">
+                    <UserPlus className="w-3.5 h-3.5" /> {sending ? 'Sending…' : 'Send Invite'}
+                  </Button>
+                </div>
               </div>
-              <div className="sm:col-span-3">
-                <FieldLabel>Access Level</FieldLabel>
-                <Select value={permission} onChange={(e) => setPermission(e.target.value as 'view' | 'edit')}>
-                  <option value="view">View Only (Safe)</option>
-                  <option value="edit">View &amp; Edit</option>
-                </Select>
-              </div>
-              <div className="sm:col-span-3">
-                <Button type="submit" disabled={sending} className="w-full">
-                  <UserPlus className="w-3.5 h-3.5" /> {sending ? 'Sending…' : 'Send Invite'}
-                </Button>
-              </div>
+
+              {lastInviteResult && (
+                <div className="p-3 rounded-lg border border-teal-300 bg-teal-50 dark:bg-teal-900/25 dark:border-teal-700 text-xs space-y-2">
+                  <div className="font-semibold text-teal-900 dark:text-teal-200">
+                    {lastInviteResult.email_sent
+                      ? `✅ Email sent to ${lastInviteResult.email}!`
+                      : `🔗 Invite link ready for ${lastInviteResult.email} (share via WhatsApp or Email)`}
+                  </div>
+                  <div className="text-[11px] text-teal-800 dark:text-teal-300">
+                    When your PI opens this link, their role is <strong>automatically set to PI</strong>.
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Input readOnly value={lastInviteResult.invite_url} className="font-mono text-[11px] py-1" />
+                    <Button type="button" size="sm" variant="secondary" onClick={() => copyInviteUrl(lastInviteResult.invite_url)}>
+                      {copiedUrl === lastInviteResult.invite_url ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copiedUrl === lastInviteResult.invite_url ? 'Copied' : 'Copy'}
+                    </Button>
+                  </div>
+                </div>
+              )}
             </form>
           )}
 
@@ -209,6 +282,48 @@ export const ShareProjectModal: React.FC<{
                   </div>
                 </div>
               ))
+            )}
+            {isOwner && emailInvites.length > 0 && (
+              <div className="pt-2 space-y-1.5">
+                <div className="text-[11px] font-semibold text-slate-500 uppercase tracking-wide">
+                  Pending Email Invite Links ({emailInvites.length})
+                </div>
+                {emailInvites.map((inv) => (
+                  <div
+                    key={inv.id}
+                    className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg border border-dashed border-teal-300 dark:border-teal-700 bg-teal-50/40 dark:bg-teal-900/15 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-medium text-navy-900 dark:text-white">{inv.email}</span>
+                        <Badge tone="amber">{inv.email_sent ? 'Email Sent · Waiting' : 'Link Created · Waiting'}</Badge>
+                        <Badge tone="neutral">Auto Role: PI</Badge>
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        Access: {inv.permission === 'edit' ? 'View & Edit' : 'View Only'}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => copyInviteUrl(inv.invite_url)}
+                        title="Copy invite link"
+                        className="p-1.5 rounded text-slate-500 hover:text-teal-600 hover:bg-teal-100/60"
+                      >
+                        {copiedUrl === inv.invite_url ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRevokeEmailInvite(inv)}
+                        title="Revoke invite link"
+                        className="p-1.5 rounded text-slate-400 hover:text-red-600 hover:bg-red-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
             )}
           </div>
 

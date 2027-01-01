@@ -14,6 +14,7 @@ class UserRegisterRequest(BaseModel):
     role: Literal["PI", "Researcher", "Observer"] = "Researcher"
     institution: str | None = None
     department: str | None = None
+    invite_token: str | None = None
 
 
 class UserLoginRequest(BaseModel):

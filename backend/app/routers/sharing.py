@@ -1,18 +1,22 @@
 from __future__ import annotations
 
+import os
 import secrets
 import string
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, joinedload
 
 from app.audit import record_audit
 from app.database import get_db
-from app.models import LabInviteCode, Project, ProjectMember, User
+from app.models import LabInviteCode, Project, ProjectInvite, ProjectMember, User
 from app.security import get_current_user, get_owned_project_or_404, get_project_permission, require_roles
+from app.services.email_service import is_smtp_configured, send_project_invite_email
+
+INVITE_EXPIRY_DAYS = 7
 
 router = APIRouter(prefix="/sharing", tags=["Project Sharing & PI Linking"])
 
@@ -57,9 +61,34 @@ def _serialize_member(m: ProjectMember) -> dict:
     }
 
 
+def _build_invite_url(request: Request, token: str) -> str:
+    base = os.getenv("PUBLIC_APP_URL", "").strip().rstrip("/")
+    if not base:
+        origin = request.headers.get("origin") or str(request.base_url).rstrip("/")
+        base = origin.rstrip("/")
+        if "127.0.0.1" in base or "testserver" in base:
+            base = "https://prelab-toolkit.onrender.com"
+    return f"{base}/?invite={token}"
+
+
+def _serialize_invite(inv: ProjectInvite, base_url: str = "https://prelab-toolkit.onrender.com") -> dict:
+    return {
+        "id": inv.id,
+        "project_id": inv.project_id,
+        "email": inv.email,
+        "permission": inv.permission,
+        "status": inv.status,
+        "email_sent": inv.email_sent,
+        "invite_url": f"{base_url.rstrip('/')}/?invite={inv.token}",
+        "expires_at": inv.expires_at.isoformat() if inv.expires_at else None,
+        "created_at": inv.created_at.isoformat() if inv.created_at else None,
+    }
+
+
 @router.get("/project/{project_id}/members")
 def list_project_members(
     project_id: int,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -72,9 +101,22 @@ def list_project_members(
         .order_by(ProjectMember.created_at.desc())
         .all()
     )
+    is_owner = project.owner_id == current_user.id
+    pending_email_invites = []
+    if is_owner:
+        base_url = os.getenv("PUBLIC_APP_URL", "").strip() or (request.headers.get("origin") or "https://prelab-toolkit.onrender.com")
+        if "testserver" in base_url:
+            base_url = "https://prelab-toolkit.onrender.com"
+        inv_rows = (
+            db.query(ProjectInvite)
+            .filter(ProjectInvite.project_id == project_id, ProjectInvite.status == "pending")
+            .order_by(ProjectInvite.created_at.desc())
+            .all()
+        )
+        pending_email_invites = [_serialize_invite(r, base_url) for r in inv_rows]
     return {
         "project_id": project.id,
-        "is_owner": project.owner_id == current_user.id,
+        "is_owner": is_owner,
         "my_permission": get_project_permission(db, project, current_user),
         "owner": {
             "id": owner.id if owner else None,
@@ -83,6 +125,8 @@ def list_project_members(
             "role": owner.role if owner else "",
         },
         "members": [_serialize_member(m) for m in members],
+        "pending_email_invites": pending_email_invites,
+        "smtp_configured": is_smtp_configured(),
     }
 
 
@@ -90,6 +134,7 @@ def list_project_members(
 def invite_member_by_email(
     project_id: int,
     payload: InviteByEmailRequest,
+    request: Request,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -101,58 +146,235 @@ def invite_member_by_email(
         )
 
     email_norm = payload.email.strip().lower()
+    if "@" not in email_norm:
+        raise HTTPException(status_code=400, detail="Enter a valid email address.")
     if email_norm == current_user.email.lower():
         raise HTTPException(status_code=400, detail="You already own this project.")
 
     target = db.query(User).filter(User.email == email_norm, User.is_active.is_(True)).first()
-    if not target:
-        raise HTTPException(
-            status_code=404,
-            detail=f"No registered account found for '{email_norm}'. Ask your PI/collaborator to register first.",
-        )
+    account_exists = target is not None
 
-    existing = (
-        db.query(ProjectMember)
-        .filter(ProjectMember.project_id == project_id, ProjectMember.user_id == target.id)
-        .first()
+    # Create or refresh a 7-day invite link token (works for BOTH new & existing PIs!)
+    token = f"inv_{secrets.token_urlsafe(24)}"
+    expires_at = datetime.now(timezone.utc) + timedelta(days=INVITE_EXPIRY_DAYS)
+    old_pending = (
+        db.query(ProjectInvite)
+        .filter(
+            ProjectInvite.project_id == project_id,
+            ProjectInvite.email == email_norm,
+            ProjectInvite.status == "pending",
+        )
+        .all()
     )
-    if existing:
-        existing.permission = payload.permission
-        record_audit(
-            db,
-            action="PROJECT_MEMBER_PERMISSION_UPDATED",
-            entity_type="ProjectMember",
-            entity_id=existing.id,
-            project_id=project_id,
-            user=current_user,
-            details={"email": target.email, "permission": payload.permission},
-        )
-        db.commit()
-        db.refresh(existing)
-        return _serialize_member(existing)
+    for op in old_pending:
+        op.status = "revoked"
 
-    member = ProjectMember(
+    invite_row = ProjectInvite(
         project_id=project_id,
-        user_id=target.id,
+        email=email_norm,
+        token=token,
         permission=payload.permission,
         status="pending",
         invited_by_id=current_user.id,
+        email_sent=False,
+        expires_at=expires_at,
     )
-    db.add(member)
+    db.add(invite_row)
     db.flush()
+
+    # If the user already has an account, also create/update in-app ProjectMember notification
+    member = None
+    if target is not None:
+        existing = (
+            db.query(ProjectMember)
+            .filter(ProjectMember.project_id == project_id, ProjectMember.user_id == target.id)
+            .first()
+        )
+        if existing:
+            existing.permission = payload.permission
+            member = existing
+        else:
+            member = ProjectMember(
+                project_id=project_id,
+                user_id=target.id,
+                permission=payload.permission,
+                status="pending",
+                invited_by_id=current_user.id,
+            )
+            db.add(member)
+            db.flush()
+            member.user = target
+
+    invite_url = _build_invite_url(request, token)
+
+    # Send real invitation email if SMTP is configured; gracefully fall back to copyable link otherwise
+    email_sent = False
+    email_error: str | None = None
+    if is_smtp_configured():
+        try:
+            send_project_invite_email(
+                to_email=email_norm,
+                inviter_name=current_user.full_name,
+                inviter_email=current_user.email,
+                project_title=project.title,
+                permission=payload.permission,
+                invite_url=invite_url,
+                account_exists=account_exists,
+                expiry_days=INVITE_EXPIRY_DAYS,
+            )
+            email_sent = True
+            invite_row.email_sent = True
+        except Exception as exc:
+            email_error = str(exc)
+
     record_audit(
         db,
         action="PROJECT_MEMBER_INVITED",
-        entity_type="ProjectMember",
-        entity_id=member.id,
+        entity_type="ProjectInvite",
+        entity_id=invite_row.id,
         project_id=project_id,
         user=current_user,
-        details={"email": target.email, "target_role": target.role, "permission": payload.permission},
+        details={
+            "email": email_norm,
+            "account_exists": account_exists,
+            "permission": payload.permission,
+            "email_sent": email_sent,
+        },
     )
     db.commit()
-    db.refresh(member)
-    member.user = target
-    return _serialize_member(member)
+    db.refresh(invite_row)
+    return {
+        "id": member.id if member else invite_row.id,
+        "member_id": member.id if member else None,
+        "invite_id": invite_row.id,
+        "status": member.status if member else "pending",
+        "email": email_norm,
+        "permission": payload.permission,
+        "account_exists": account_exists,
+        "email_sent": email_sent,
+        "email_error": email_error,
+        "invite_url": invite_url,
+        "expires_at": invite_row.expires_at.isoformat(),
+    }
+
+
+@router.delete("/project/{project_id}/invites/{invite_id}", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_email_invite(
+    project_id: int,
+    invite_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    project = get_owned_project_or_404(db, project_id, current_user)
+    if project.owner_id != current_user.id:
+        raise HTTPException(status_code=403, detail="Only the project owner can revoke invitations.")
+    inv = (
+        db.query(ProjectInvite)
+        .filter(ProjectInvite.id == invite_id, ProjectInvite.project_id == project_id)
+        .first()
+    )
+    if not inv:
+        raise HTTPException(status_code=404, detail="Invitation not found.")
+    inv.status = "revoked"
+    record_audit(
+        db,
+        action="PROJECT_INVITE_REVOKED",
+        entity_type="ProjectInvite",
+        entity_id=inv.id,
+        project_id=project_id,
+        user=current_user,
+        details={"email": inv.email},
+    )
+    db.commit()
+
+
+@router.get("/invite-link/{token}")
+def inspect_invite_link(token: str, db: Session = Depends(get_db)):
+    """Public safe metadata endpoint for ?invite=<token> (never exposes any study data)."""
+    inv = (
+        db.query(ProjectInvite)
+        .options(joinedload(ProjectInvite.project), joinedload(ProjectInvite.invited_by))
+        .filter(ProjectInvite.token == token.strip())
+        .first()
+    )
+    if not inv or inv.status != "pending":
+        raise HTTPException(status_code=404, detail="This invitation link is invalid, revoked, or already used.")
+    exp = inv.expires_at
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    if datetime.now(timezone.utc) > exp:
+        raise HTTPException(status_code=410, detail="This invitation link has expired.")
+    account_exists = db.query(User.id).filter(User.email == inv.email.lower(), User.is_active.is_(True)).first() is not None
+    return {
+        "valid": True,
+        "email": inv.email,
+        "project_title": inv.project.title if inv.project else "PreLab Study",
+        "invited_by_name": inv.invited_by.full_name if inv.invited_by else "Researcher",
+        "invited_by_email": inv.invited_by.email if inv.invited_by else "",
+        "permission": inv.permission,
+        "auto_role": "PI",
+        "account_exists": account_exists,
+        "expires_at": exp.isoformat(),
+    }
+
+
+@router.post("/invite-link/{token}/accept")
+def accept_invite_link(
+    token: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    inv = (
+        db.query(ProjectInvite)
+        .options(joinedload(ProjectInvite.project))
+        .filter(ProjectInvite.token == token.strip(), ProjectInvite.status == "pending")
+        .first()
+    )
+    if not inv:
+        raise HTTPException(status_code=404, detail="This invitation link is invalid, revoked, or already used.")
+    exp = inv.expires_at
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    if datetime.now(timezone.utc) > exp:
+        raise HTTPException(status_code=410, detail="This invitation link has expired.")
+    if current_user.email.lower() != inv.email.lower():
+        raise HTTPException(
+            status_code=403,
+            detail=f"This invitation was sent to {inv.email}. Please sign in with that email address.",
+        )
+    now = datetime.now(timezone.utc)
+    member = (
+        db.query(ProjectMember)
+        .filter(ProjectMember.project_id == inv.project_id, ProjectMember.user_id == current_user.id)
+        .first()
+    )
+    if member:
+        member.status = "accepted"
+        member.permission = inv.permission
+        member.accepted_at = now
+    else:
+        member = ProjectMember(
+            project_id=inv.project_id,
+            user_id=current_user.id,
+            permission=inv.permission,
+            status="accepted",
+            invited_by_id=inv.invited_by_id,
+            accepted_at=now,
+        )
+        db.add(member)
+    inv.status = "accepted"
+    inv.accepted_at = now
+    record_audit(
+        db,
+        action="PROJECT_INVITE_ACCEPTED",
+        entity_type="ProjectInvite",
+        entity_id=inv.id,
+        project_id=inv.project_id,
+        user=current_user,
+        details={"via_link": True, "permission": inv.permission},
+    )
+    db.commit()
+    return {"ok": True, "project_id": inv.project_id, "permission": inv.permission}
 
 
 @router.patch("/project/{project_id}/members/{member_id}")

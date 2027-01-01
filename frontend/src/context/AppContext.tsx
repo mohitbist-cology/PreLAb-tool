@@ -41,6 +41,7 @@ interface AppContextValue {
     role: 'PI' | 'Researcher' | 'Observer';
     institution?: string;
     department?: string;
+    invite_token?: string;
   }) => Promise<void>;
   logout: () => void;
   projects: Project[];
@@ -314,6 +315,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     role: 'PI' | 'Researcher' | 'Observer';
     institution?: string;
     department?: string;
+    invite_token?: string;
   }) => {
     localStorage.removeItem('prelab_active_project_id');
     setActiveProjectIdState(null);

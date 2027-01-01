@@ -18,6 +18,15 @@ export const AuthPage: React.FC = () => {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [smtpReady, setSmtpReady] = useState<boolean | null>(null);
+  const [inviteToken, setInviteToken] = useState<string | null>(null);
+  const [inviteMeta, setInviteMeta] = useState<{
+    email: string;
+    project_title: string;
+    invited_by_name: string;
+    invited_by_email: string;
+    permission: 'view' | 'edit';
+    account_exists: boolean;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -25,7 +34,31 @@ export const AuthPage: React.FC = () => {
     apiFetch<{ email_configured: boolean }>('/auth/password-reset/status')
       .then((d) => setSmtpReady(d.email_configured))
       .catch(() => setSmtpReady(null));
+
+    const params = new URLSearchParams(window.location.search);
+    const tok = params.get('invite');
+    if (tok) {
+      setInviteToken(tok);
+      apiFetch<any>(`/sharing/invite-link/${encodeURIComponent(tok)}`)
+        .then((meta) => {
+          setInviteMeta(meta);
+          setEmail(meta.email);
+          // AUTOMATICALLY lock role to PI when opening via invite link!
+          setRole('PI');
+          setMode(meta.account_exists ? 'login' : 'register');
+        })
+        .catch((err: any) => {
+          setError(err.message || 'This invitation link is invalid or expired.');
+          setInviteToken(null);
+        });
+    }
   }, []);
+
+  const clearInviteQuery = () => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete('invite');
+    window.history.replaceState({}, '', url.pathname + url.search);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -35,8 +68,26 @@ export const AuthPage: React.FC = () => {
     try {
       if (mode === 'login') {
         await login(email, password);
+        if (inviteToken) {
+          try {
+            await apiFetch(`/sharing/invite-link/${encodeURIComponent(inviteToken)}/accept`, { method: 'POST' });
+            toast('Invitation accepted! Project linked to your workspace.', 'success');
+          } catch {
+            // user can also accept from top bar Invite badge
+          }
+          clearInviteQuery();
+        }
       } else if (mode === 'register') {
-        await register({ email, full_name: fullName, password, role, institution, department });
+        await register({
+          email,
+          full_name: fullName,
+          password,
+          role: inviteToken ? 'PI' : role,
+          institution,
+          department,
+          invite_token: inviteToken || undefined,
+        });
+        if (inviteToken) clearInviteQuery();
       } else if (mode === 'forgot') {
         const res = await apiFetch<{ message: string }>('/auth/forgot-password', {
           method: 'POST',
@@ -159,6 +210,26 @@ export const AuthPage: React.FC = () => {
             </div>
           )}
 
+          {inviteMeta && (
+            <div className="mt-4 p-3.5 rounded-xl bg-teal-50 border border-teal-300 text-teal-900 dark:bg-teal-900/30 dark:border-teal-700 dark:text-teal-100 text-xs space-y-1">
+              <div className="font-semibold">
+                You're invited by {inviteMeta.invited_by_name}
+              </div>
+              <div>
+                Project: <strong>{inviteMeta.project_title}</strong>
+              </div>
+              <div>
+                Access: <strong>{inviteMeta.permission === 'view' ? 'View Only (Safe)' : 'View & Edit'}</strong> • Role:{' '}
+                <strong>Principal Investigator (PI)</strong>
+              </div>
+              <div className="text-[11px] opacity-80 pt-0.5">
+                {inviteMeta.account_exists
+                  ? 'Sign in below to automatically link this project to your account.'
+                  : 'Role is automatically set to PI. Create your password below to accept & link immediately.'}
+              </div>
+            </div>
+          )}
+
           {infoMsg && (
             <div className="mt-4 p-3 rounded-lg bg-teal-50 border border-teal-200 text-teal-800 text-xs font-medium dark:bg-teal-900/30 dark:border-teal-700 dark:text-teal-200">
               {infoMsg}
@@ -180,11 +251,17 @@ export const AuthPage: React.FC = () => {
                 </div>
                 <div>
                   <FieldLabel required>Role</FieldLabel>
-                  <Select value={role} onChange={(e) => setRole(e.target.value as any)}>
-                    <option value="PI">Principal Investigator (PI) — Full access + Unblinding</option>
-                    <option value="Researcher">Researcher — Manage projects, subjects, dosing</option>
-                    <option value="Observer">Observer — Blinded behavioral logging only</option>
-                  </Select>
+                  {inviteToken ? (
+                    <div className="px-3 py-2 rounded-lg border border-teal-300 bg-teal-50 dark:bg-teal-900/30 dark:border-teal-700 text-xs font-semibold text-teal-900 dark:text-teal-200">
+                      Principal Investigator (PI) — Automatically assigned via invite link
+                    </div>
+                  ) : (
+                    <Select value={role} onChange={(e) => setRole(e.target.value as any)}>
+                      <option value="PI">Principal Investigator (PI) — Full access + Unblinding</option>
+                      <option value="Researcher">Researcher — Manage projects, subjects, dosing</option>
+                      <option value="Observer">Observer — Blinded behavioral logging only</option>
+                    </Select>
+                  )}
                 </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -201,7 +278,14 @@ export const AuthPage: React.FC = () => {
 
             <div>
               <FieldLabel required>Email Address</FieldLabel>
-              <Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@university.edu" required readOnly={mode === 'reset'} />
+              <Input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@university.edu"
+                required
+                readOnly={mode === 'reset' || Boolean(inviteToken)}
+              />
             </div>
 
             {(mode === 'login' || mode === 'register') && (

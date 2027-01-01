@@ -12,7 +12,7 @@ from sqlalchemy.orm import Session
 from app.audit import record_audit
 from app.config import settings
 from app.database import get_db
-from app.models import PasswordResetOTP, User
+from app.models import PasswordResetOTP, ProjectInvite, ProjectMember, User
 from app.schemas import (
     AuthResponse,
     ForgotPasswordRequest,
@@ -48,16 +48,74 @@ def register_user(payload: UserRegisterRequest, db: Session = Depends(get_db)):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    # If registering via a PI invite link, validate token & AUTOMATICALLY assign role = PI
+    invite_row: ProjectInvite | None = None
+    assigned_role = payload.role
+    if payload.invite_token:
+        invite_row = (
+            db.query(ProjectInvite)
+            .filter(ProjectInvite.token == payload.invite_token.strip(), ProjectInvite.status == "pending")
+            .first()
+        )
+        if not invite_row:
+            raise HTTPException(status_code=400, detail="This invitation link is invalid or has already been used.")
+        exp = invite_row.expires_at
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        if datetime.now(timezone.utc) > exp:
+            raise HTTPException(status_code=410, detail="This invitation link has expired. Ask the researcher to resend.")
+        if invite_row.email.lower() != email_norm:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Please register using the invited email address ({invite_row.email}).",
+            )
+        assigned_role = "PI"
+
     user = User(
         email=email_norm,
         full_name=payload.full_name.strip(),
-        role=payload.role,
+        role=assigned_role,
         institution=payload.institution.strip() if payload.institution else None,
         department=payload.department.strip() if payload.department else None,
         password_hash=pw_hash,
     )
     db.add(user)
     db.flush()
+
+    if invite_row is not None:
+        now = datetime.now(timezone.utc)
+        existing_member = (
+            db.query(ProjectMember)
+            .filter(ProjectMember.project_id == invite_row.project_id, ProjectMember.user_id == user.id)
+            .first()
+        )
+        if existing_member:
+            existing_member.status = "accepted"
+            existing_member.permission = invite_row.permission
+            existing_member.accepted_at = now
+        else:
+            db.add(
+                ProjectMember(
+                    project_id=invite_row.project_id,
+                    user_id=user.id,
+                    permission=invite_row.permission,
+                    status="accepted",
+                    invited_by_id=invite_row.invited_by_id,
+                    accepted_at=now,
+                )
+            )
+        invite_row.status = "accepted"
+        invite_row.accepted_at = now
+        record_audit(
+            db,
+            action="PROJECT_INVITE_ACCEPTED",
+            entity_type="ProjectInvite",
+            entity_id=invite_row.id,
+            project_id=invite_row.project_id,
+            user=user,
+            details={"via_link": True, "auto_role": "PI", "permission": invite_row.permission},
+        )
+
     record_audit(
         db,
         action="USER_REGISTERED",

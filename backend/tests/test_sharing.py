@@ -129,3 +129,59 @@ def test_pi_researcher_email_invite_permissions_and_lab_code():
 
         # 8. Clean up (owner deletes project)
         assert client.delete(f"/api/v1/projects/{pid}", headers=h_res).status_code == 204
+
+
+def test_unregistered_pi_invite_link_auto_assigns_pi_role():
+    with TestClient(app) as client:
+        _, h_res = _register(client, "Researcher")
+        p = client.post(
+            "/api/v1/projects",
+            headers=h_res,
+            json={"title": "Unregistered PI Study", "pi_name": "Dr. New", "groups": []},
+        ).json()
+        pid = p["id"]
+
+        new_pi_email = f"brandnew_pi_{uuid.uuid4().hex[:8]}@university.edu"
+        inv = client.post(
+            f"/api/v1/sharing/project/{pid}/invite",
+            headers=h_res,
+            json={"email": new_pi_email, "permission": "view"},
+        )
+        assert inv.status_code == 201, inv.text
+        data = inv.json()
+        assert data["account_exists"] is False
+        assert "?invite=" in data["invite_url"]
+        token = data["invite_url"].split("?invite=", 1)[1]
+
+        # Public metadata check
+        meta = client.get(f"/api/v1/sharing/invite-link/{token}")
+        assert meta.status_code == 200, meta.text
+        assert meta.json()["auto_role"] == "PI"
+        assert meta.json()["account_exists"] is False
+        assert meta.json()["email"] == new_pi_email
+
+        # Register with invite_token — even if client tries sending "Observer", server FORCES role="PI"!
+        reg = client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": new_pi_email,
+                "full_name": "Dr. Brand New PI",
+                "password": "TestPassword!123",
+                "role": "Observer",
+                "invite_token": token,
+            },
+        )
+        assert reg.status_code == 201, reg.text
+        assert reg.json()["user"]["role"] == "PI"
+        h_new_pi = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+        # Linked project is IMMEDIATELY accessible as View Only
+        proj = client.get(f"/api/v1/projects/{pid}", headers=h_new_pi)
+        assert proj.status_code == 200, proj.text
+        assert proj.json()["is_shared"] is True
+        assert proj.json()["access_level"] == "view"
+
+        # Token cannot be reused
+        assert client.get(f"/api/v1/sharing/invite-link/{token}").status_code == 404
+
+        client.delete(f"/api/v1/projects/{pid}", headers=h_res)
