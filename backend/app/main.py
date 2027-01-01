@@ -23,6 +23,7 @@ from app.routers import (
     reports,
     sample_size,
     sex_id,
+    sharing,
     subjects,
     undo,
 )
@@ -105,6 +106,7 @@ for router in (
     audit.router,
     sex_id.router,
     evaluations.router,
+    sharing.router,
     undo.router,
 ):
     app.include_router(router, prefix=settings.API_V1_PREFIX)

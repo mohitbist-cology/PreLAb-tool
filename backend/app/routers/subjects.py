@@ -176,7 +176,7 @@ def create_subject(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("PI", "Researcher")),
 ):
-    project = get_owned_project_or_404(db, project_id, current_user)
+    project = get_owned_project_or_404(db, project_id, current_user, require_write=True)
 
     aid = payload.animal_id.strip()
     dup = db.query(Subject).filter(Subject.project_id == project_id, Subject.animal_id == aid).first()
@@ -245,7 +245,7 @@ def update_subject(
     subj = db.query(Subject).filter(Subject.id == subject_id).first()
     if not subj:
         raise HTTPException(status_code=404, detail="Animal not found.")
-    get_owned_project_or_404(db, subj.project_id, current_user)
+    get_owned_project_or_404(db, subj.project_id, current_user, require_write=True)
     changes = payload.model_dump(exclude_unset=True)
     if "animal_id" in changes and changes["animal_id"]:
         new_id = changes["animal_id"].strip()
@@ -303,7 +303,7 @@ def delete_subject(
     subj = db.query(Subject).filter(Subject.id == subject_id).first()
     if not subj:
         raise HTTPException(status_code=404, detail="Animal not found.")
-    get_owned_project_or_404(db, subj.project_id, current_user)
+    get_owned_project_or_404(db, subj.project_id, current_user, require_write=True)
     pid, aid, gid = subj.project_id, subj.animal_id, subj.group_id
     subj_snap = serialize_subject(subj)
     w_snaps = [
@@ -357,7 +357,7 @@ async def import_subjects_bulk(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("PI", "Researcher")),
 ):
-    project = get_owned_project_or_404(db, project_id, current_user)
+    project = get_owned_project_or_404(db, project_id, current_user, require_write=True)
 
     filename = (file.filename or "").lower()
     raw = await file.read()
@@ -486,7 +486,7 @@ def record_body_weight(
     subj = db.query(Subject).filter(Subject.id == subject_id).first()
     if not subj:
         raise HTTPException(status_code=404, detail="Animal not found.")
-    get_owned_project_or_404(db, subj.project_id, current_user)
+    get_owned_project_or_404(db, subj.project_id, current_user, require_write=True)
     rec = BodyWeightRecord(
         subject_id=subj.id,
         weight_g=payload.weight_g,
@@ -605,7 +605,7 @@ def record_batch_body_weights(
     current_user: User = Depends(require_roles("PI", "Researcher")),
 ):
     """Save daily or weekly body weights for multiple animals in one atomic transaction."""
-    get_owned_project_or_404(db, project_id, current_user)
+    get_owned_project_or_404(db, project_id, current_user, require_write=True)
     entries = payload.get("entries") or []
     notes_default = str(payload.get("notes") or "").strip() or None
     recorded_date_str = str(payload.get("recorded_date") or "").strip()
@@ -735,7 +735,7 @@ def rename_body_weight_date(
     current_user: User = Depends(require_roles("PI", "Researcher")),
 ):
     """Move all body weight records from old_date (YYYY-MM-DD) to new_date (YYYY-MM-DD)."""
-    get_owned_project_or_404(db, project_id, current_user)
+    get_owned_project_or_404(db, project_id, current_user, require_write=True)
     old_str = str(payload.get("old_date") or "").strip()[:10]
     new_str = str(payload.get("new_date") or "").strip()[:10]
     try:
@@ -812,7 +812,7 @@ def update_body_weight_record(
     subj = db.query(Subject).filter(Subject.id == rec.subject_id).first()
     if not subj:
         raise HTTPException(status_code=404, detail="Animal not found.")
-    get_owned_project_or_404(db, subj.project_id, current_user)
+    get_owned_project_or_404(db, subj.project_id, current_user, require_write=True)
 
     prev = {"id": rec.id, "recorded_at": rec.recorded_at.isoformat(), "weight_g": rec.weight_g}
     old_date_str = rec.recorded_at.strftime("%Y-%m-%d")
@@ -881,7 +881,7 @@ def delete_body_weight_date(
     current_user: User = Depends(require_roles("PI", "Researcher")),
 ):
     """Delete all body weight records on target_date (YYYY-MM-DD) with 1-minute Undo support."""
-    get_owned_project_or_404(db, project_id, current_user)
+    get_owned_project_or_404(db, project_id, current_user, require_write=True)
     d_str = str(target_date or "").strip()[:10]
     try:
         d_obj = date.fromisoformat(d_str)
@@ -957,7 +957,7 @@ def delete_body_weight_record(
     subj = db.query(Subject).filter(Subject.id == rec.subject_id).first()
     if not subj:
         raise HTTPException(status_code=404, detail="Animal not found.")
-    get_owned_project_or_404(db, subj.project_id, current_user)
+    get_owned_project_or_404(db, subj.project_id, current_user, require_write=True)
 
     d_str = rec.recorded_at.strftime("%Y-%m-%d")
     deleted_snap = [
@@ -1046,7 +1046,7 @@ def add_observation(
     subj = db.query(Subject).filter(Subject.id == subject_id).first()
     if not subj:
         raise HTTPException(status_code=404, detail="Animal not found.")
-    get_owned_project_or_404(db, subj.project_id, current_user)
+    get_owned_project_or_404(db, subj.project_id, current_user, require_write=True)
     obs = AnimalObservation(
         subject_id=subj.id,
         observation_type=payload.observation_type,

@@ -20,7 +20,7 @@ from app.models import (
     User,
 )
 from app.schemas import GroupCreate, GroupOut, GroupUpdate, ProjectCreate, ProjectOut, ProjectUpdate, TaskCreate, TaskOut
-from app.security import accessible_projects_query, get_current_user, get_owned_project_or_404, require_roles
+from app.security import accessible_projects_query, get_current_user, get_owned_project_or_404, get_project_permission, require_roles
 from app.seed import seed_demo_users_and_project
 from app.services.undo import record_undo, serialize_dose_plan, serialize_eval_record, serialize_group, serialize_subject
 
@@ -123,15 +123,29 @@ def dashboard_overview(
     }
 
 
+def _serialize_project_out(db: Session, p: Project, user: User) -> ProjectOut:
+    out = ProjectOut.model_validate(p)
+    perm = get_project_permission(db, p, user) or "view"
+    out.access_level = perm
+    out.is_shared = p.owner_id is not None and p.owner_id != user.id and not (p.is_demo and user.email.lower().endswith("@prelab.demo"))
+    if out.is_shared and p.owner:
+        out.owner_name = p.owner.full_name
+        out.owner_email = p.owner.email
+    elif p.owner:
+        out.owner_name = p.owner.full_name
+        out.owner_email = p.owner.email
+    return out
+
+
 @router.get("", response_model=list[ProjectOut])
 def list_projects(db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     projects = (
         accessible_projects_query(db, current_user)
-        .options(selectinload(Project.groups))
+        .options(selectinload(Project.groups), selectinload(Project.owner))
         .order_by(Project.updated_at.desc())
         .all()
     )
-    return [ProjectOut.model_validate(p) for p in projects]
+    return [_serialize_project_out(db, p, current_user) for p in projects]
 
 
 @router.post("", response_model=ProjectOut, status_code=status.HTTP_201_CREATED)
@@ -202,7 +216,7 @@ def create_project(
     )
     db.commit()
     db.refresh(project)
-    return ProjectOut.model_validate(project)
+    return _serialize_project_out(db, project, current_user)
 
 
 @router.post("/seed-demo", response_model=ProjectOut)
@@ -218,7 +232,7 @@ def ensure_demo_project(db: Session = Depends(get_db), current_user: User = Depe
 @router.get("/{project_id}", response_model=ProjectOut)
 def get_project(project_id: int, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     project = get_owned_project_or_404(db, project_id, current_user)
-    return ProjectOut.model_validate(project)
+    return _serialize_project_out(db, project, current_user)
 
 
 @router.put("/{project_id}", response_model=ProjectOut)
@@ -228,7 +242,7 @@ def update_project(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("PI", "Researcher")),
 ):
-    project = get_owned_project_or_404(db, project_id, current_user)
+    project = get_owned_project_or_404(db, project_id, current_user, require_write=True)
     changes = payload.model_dump(exclude_unset=True)
     prev_snapshot: dict = {}
     if "evaluation_parameters" in changes:
@@ -264,7 +278,7 @@ def update_project(
     )
     db.commit()
     db.refresh(project)
-    return ProjectOut.model_validate(project)
+    return _serialize_project_out(db, project, current_user)
 
 
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -274,10 +288,10 @@ def delete_project(
     current_user: User = Depends(require_roles("PI", "Researcher")),
 ):
     project = get_owned_project_or_404(db, project_id, current_user)
-    if current_user.role != "PI" and project.owner_id != current_user.id:
+    if project.owner_id != current_user.id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only the project owner or a PI can delete this project.",
+            detail="Only the project owner can delete this project.",
         )
     title = project.title
     proj_groups = db.query(ExperimentalGroup).filter(ExperimentalGroup.project_id == project_id).all()
@@ -379,7 +393,7 @@ def add_group(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("PI", "Researcher")),
 ):
-    project = get_owned_project_or_404(db, project_id, current_user)
+    project = get_owned_project_or_404(db, project_id, current_user, require_write=True)
     sort_order = max((g.sort_order for g in project.groups), default=-1) + 1
     grp = ExperimentalGroup(
         project_id=project_id,
@@ -423,7 +437,7 @@ def update_group(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("PI", "Researcher")),
 ):
-    get_owned_project_or_404(db, project_id, current_user)
+    get_owned_project_or_404(db, project_id, current_user, require_write=True)
     grp = (
         db.query(ExperimentalGroup)
         .filter(ExperimentalGroup.id == group_id, ExperimentalGroup.project_id == project_id)
@@ -469,7 +483,7 @@ def delete_group(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("PI", "Researcher")),
 ):
-    get_owned_project_or_404(db, project_id, current_user)
+    get_owned_project_or_404(db, project_id, current_user, require_write=True)
     grp = (
         db.query(ExperimentalGroup)
         .filter(ExperimentalGroup.id == group_id, ExperimentalGroup.project_id == project_id)
@@ -517,7 +531,7 @@ def create_task(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("PI", "Researcher")),
 ):
-    get_owned_project_or_404(db, project_id, current_user)
+    get_owned_project_or_404(db, project_id, current_user, require_write=True)
     t = ProjectTask(
         project_id=project_id,
         title=payload.title.strip(),
@@ -548,7 +562,7 @@ def toggle_task(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    get_owned_project_or_404(db, project_id, current_user)
+    get_owned_project_or_404(db, project_id, current_user, require_write=True)
     t = db.query(ProjectTask).filter(ProjectTask.id == task_id, ProjectTask.project_id == project_id).first()
     if not t:
         raise HTTPException(status_code=404, detail="Task not found.")

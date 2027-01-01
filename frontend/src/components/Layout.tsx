@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
+  Bell,
   Camera,
   ClipboardCheck,
+  Eye,
   FileText,
   FlaskConical,
   FolderKanban,
@@ -74,6 +76,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     projects,
     activeProject,
     setActiveProjectId,
+    pendingInvites,
     darkMode,
     toggleDarkMode,
     undoState,
@@ -228,6 +231,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.title}
+                      {p.is_shared ? ` [Shared • ${p.access_level === 'edit' ? 'Edit' : 'View Only'}]` : ''}
                     </option>
                   ))}
                 </select>
@@ -239,10 +243,29 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   SIMULATED DEMO
                 </Badge>
               )}
+              {activeProject?.is_shared && (
+                <Badge tone={activeProject.access_level === 'edit' ? 'teal' : 'amber'} className="hidden xl:inline-flex shrink-0">
+                  Shared · {activeProject.access_level === 'edit' ? 'Edit' : 'View Only'}
+                </Badge>
+              )}
             </div>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {pendingInvites.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setRoute('projects')}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-teal-600 text-white hover:bg-teal-700 shadow-sm transition-colors"
+                title="View pending project sharing invitations"
+              >
+                <Bell className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Invite{pendingInvites.length > 1 ? 's' : ''}</span>
+                <span className="inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full bg-white/25 text-[10px]">
+                  {pendingInvites.length}
+                </span>
+              </button>
+            )}
             {user?.role === 'Observer' && (
               <Badge tone="teal" className="hidden sm:inline-flex">
                 Blinded View Active
@@ -281,7 +304,19 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
         {/* Scrollable page body */}
         <main className="flex-1 overflow-y-auto p-3 sm:p-4 lg:p-6 pb-20 lg:pb-6">
-          <div className="max-w-[1440px] mx-auto">{children}</div>
+          <div className="max-w-[1440px] mx-auto">
+            {activeProject?.is_shared && activeProject.access_level === 'view' && (
+              <div className="mb-4 flex items-center gap-2 px-3.5 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700/60 text-amber-900 dark:text-amber-200 text-xs">
+                <Eye className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span>
+                  <strong>View-Only Shared Study</strong> — Shared by{' '}
+                  <strong>{activeProject.owner_name || activeProject.researcher_name || 'Researcher'}</strong>.
+                  You can inspect all progress, charts, audit logs &amp; download Excel/PDF reports, while edits &amp; deletes are disabled.
+                </span>
+              </div>
+            )}
+            {children}
+          </div>
         </main>
 
         {/* Bottom Mobile Quick Navigation */}

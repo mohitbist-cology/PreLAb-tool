@@ -143,6 +143,11 @@ class ProjectOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     groups: list[GroupOut] = []
+    # Sharing / access metadata
+    access_level: str = "owner"  # owner | edit | view
+    is_shared: bool = False
+    owner_name: str | None = None
+    owner_email: str | None = None
 
 
 class TaskCreate(BaseModel):

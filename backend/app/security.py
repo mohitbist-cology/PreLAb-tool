@@ -149,29 +149,77 @@ def is_demo_account(user) -> bool:
     return bool(user and str(user.email).lower() in DEMO_EMAILS)
 
 
-def can_access_project(project, user) -> bool:
+def get_project_permission(db: Session, project, user) -> str | None:
+    """Return 'owner', 'edit', 'view', or None for a user on a project."""
+    from app.models import ProjectMember
+
+    if not project or not user:
+        return None
+    if project.owner_id == user.id:
+        return "owner"
+    # Only the 3 built-in demo accounts share the synthetic demo project to evaluate roles
+    if project.is_demo and is_demo_account(user):
+        return "owner"
+    member = (
+        db.query(ProjectMember.permission)
+        .filter(
+            ProjectMember.project_id == project.id,
+            ProjectMember.user_id == user.id,
+            ProjectMember.status == "accepted",
+        )
+        .first()
+    )
+    if member:
+        return member[0] if member[0] in ("view", "edit") else "view"
+    return None
+
+
+def can_access_project(project, user, db: Session | None = None) -> bool:
     if not project or not user:
         return False
     if project.owner_id == user.id:
         return True
-    # Only the 3 built-in demo accounts share the synthetic demo project to evaluate PI/Researcher/Observer roles
     if project.is_demo and is_demo_account(user):
         return True
+    if db is not None:
+        return get_project_permission(db, project, user) is not None
     return False
 
 
 def accessible_projects_query(db: Session, user):
-    from app.models import Project
+    from sqlalchemy import or_, select
 
+    from app.models import Project, ProjectMember
+
+    shared_stmt = select(ProjectMember.project_id).where(
+        ProjectMember.user_id == user.id,
+        ProjectMember.status == "accepted",
+    )
     if is_demo_account(user):
-        return db.query(Project).filter((Project.owner_id == user.id) | (Project.is_demo.is_(True)))
-    return db.query(Project).filter(Project.owner_id == user.id)
+        return db.query(Project).filter(
+            or_(Project.owner_id == user.id, Project.is_demo.is_(True), Project.id.in_(shared_stmt))
+        )
+    return db.query(Project).filter(
+        or_(Project.owner_id == user.id, Project.id.in_(shared_stmt))
+    )
 
 
-def get_owned_project_or_404(db: Session, project_id: int, user):
+def get_owned_project_or_404(db: Session, project_id: int, user, require_write: bool = False):
+    """Fetch a project accessible to user (owner or accepted shared member).
+
+    When require_write=True, 'view'-only shared members receive HTTP 403 Forbidden.
+    """
     from app.models import Project
 
     project = db.query(Project).filter(Project.id == project_id).first()
-    if not project or not can_access_project(project, user):
+    if not project:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")
+    perm = get_project_permission(db, project, user)
+    if perm is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found.")
+    if require_write and perm == "view":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="View-only shared access: you cannot edit or delete records in this project.",
+        )
     return project

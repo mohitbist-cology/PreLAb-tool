@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { apiFetch, getStoredToken, setMutationListener, setStoredToken } from '../api';
-import { NavRoute, Project, User } from '../types';
+import { NavRoute, Project, ProjectInvitation, User } from '../types';
 
 interface Toast {
   id: number;
@@ -47,6 +47,8 @@ interface AppContextValue {
   activeProject: Project | null;
   setActiveProjectId: (id: number) => void;
   refreshProjects: () => Promise<void>;
+  pendingInvites: ProjectInvitation[];
+  refreshPendingInvites: () => Promise<void>;
   route: NavRoute;
   setRoute: (r: NavRoute) => void;
   darkMode: boolean;
@@ -68,6 +70,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [user, setUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [projects, setProjects] = useState<Project[]>([]);
+  const [pendingInvites, setPendingInvites] = useState<ProjectInvitation[]>([]);
   const [activeProjectId, setActiveProjectIdState] = useState<number | null>(() => {
     const saved = localStorage.getItem('prelab_active_project_id');
     return saved ? Number(saved) : null;
@@ -165,6 +168,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
+  const refreshPendingInvites = useCallback(async () => {
+    if (!getStoredToken()) {
+      setPendingInvites([]);
+      return;
+    }
+    try {
+      const list = await apiFetch<ProjectInvitation[]>('/sharing/invitations');
+      setPendingInvites(list);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   useEffect(() => {
     const init = async () => {
       const token = getStoredToken();
@@ -175,7 +191,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         const me = await apiFetch<User>('/auth/me');
         setUser(me);
-        await refreshProjects();
+        await Promise.all([refreshProjects(), refreshPendingInvites()]);
         // sessionStorage is wiped automatically when the user closes the web tab/window.
         // If reopening after close, clear old undo entries so Undo starts disabled.
         const isSameTabSession = sessionStorage.getItem(UNDO_SESSION_KEY) === '1';
@@ -287,7 +303,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUser(data.user);
     sessionStorage.setItem(UNDO_SESSION_KEY, '1');
     resetLocalUndoState();
-    await refreshProjects();
+    await Promise.all([refreshProjects(), refreshPendingInvites()]);
     toast(`Signed in as ${data.user.full_name}`, 'success');
   };
 
@@ -310,7 +326,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setUser(data.user);
     sessionStorage.setItem(UNDO_SESSION_KEY, '1');
     resetLocalUndoState();
-    await refreshProjects();
+    await Promise.all([refreshProjects(), refreshPendingInvites()]);
     toast('Account created successfully', 'success');
   };
 
@@ -323,6 +339,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setStoredToken(null);
     setUser(null);
     setProjects([]);
+    setPendingInvites([]);
     setActiveProjectIdState(null);
     resetLocalUndoState();
     setLocalUndo(null);
@@ -343,6 +360,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeProject,
         setActiveProjectId,
         refreshProjects,
+        pendingInvites,
+        refreshPendingInvites,
         route,
         setRoute,
         darkMode,

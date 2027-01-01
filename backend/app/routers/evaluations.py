@@ -302,7 +302,7 @@ def batch_save_evaluation_records(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("PI", "Researcher", "Observer")),
 ):
-    project = get_owned_project_or_404(db, project_id, current_user)
+    project = get_owned_project_or_404(db, project_id, current_user, require_write=True)
     param_key = str(payload.get("parameter_key") or "").strip()
     param_label = str(payload.get("parameter_label") or param_key).strip()
     unit = str(payload.get("unit") or "").strip()
@@ -465,7 +465,7 @@ def recalculate_homa_ir(
     current_user: User = Depends(require_roles("PI", "Researcher", "Observer")),
 ):
     """Manually trigger HOMA-IR = (FBG [mg/dL] × Fasting Insulin [µIU/mL]) / 405 from all saved FBG & FI data."""
-    project = get_owned_project_or_404(db, project_id, current_user)
+    project = get_owned_project_or_404(db, project_id, current_user, require_write=True)
     prev_homa_rows = [
         {"id": h.id, "value_numeric": h.value_numeric, "notes": h.notes, "day_label": h.day_label}
         for h in db.query(EvaluationRecord).filter(
@@ -524,7 +524,7 @@ def delete_evaluation_record(
     rec = db.query(EvaluationRecord).filter(EvaluationRecord.id == record_id).first()
     if not rec:
         raise HTTPException(status_code=404, detail="Evaluation record not found.")
-    get_owned_project_or_404(db, rec.project_id, current_user)
+    get_owned_project_or_404(db, rec.project_id, current_user, require_write=True)
     pid, label = rec.project_id, rec.parameter_label
     record_undo(
         db,

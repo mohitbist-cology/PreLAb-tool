@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Activity, Check, Download, FolderKanban, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { Activity, Check, Download, FolderKanban, KeyRound, Pencil, Plus, Share2, Sparkles, Trash2 } from 'lucide-react';
 import { apiDownload, apiFetch } from '../api';
 import { useApp } from '../context/AppContext';
 import { EvaluationParameterDef } from '../types';
+import { ShareProjectModal, LabCodeModal } from '../components/SharingModals';
 import { Badge, Button, Card, ColorPickerField, EmptyState, FieldLabel, Input, Modal, Select, Textarea } from '../components/ui';
 
 const ParameterBuilder: React.FC<{
@@ -203,8 +204,10 @@ const ParameterBuilder: React.FC<{
 };
 
 export const ProjectsPage: React.FC = () => {
-  const { projects, activeProject, setActiveProjectId, setRoute, refreshProjects, user, toast } = useApp();
+  const { projects, activeProject, setActiveProjectId, setRoute, refreshProjects, pendingInvites, refreshPendingInvites, user, toast } = useApp();
   const [openCreate, setOpenCreate] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [labCodeOpen, setLabCodeOpen] = useState(false);
   const [openGroupModal, setOpenGroupModal] = useState(false);
   const [editingGroupId, setEditingGroupId] = useState<number | null>(null);
   const [createParams, setCreateParams] = useState<EvaluationParameterDef[]>([]);
@@ -311,6 +314,29 @@ export const ProjectsPage: React.FC = () => {
   };
 
   const canEdit = user?.role === 'PI' || user?.role === 'Researcher';
+  const isOwnerOfActive = Boolean(activeProject && !activeProject.is_shared);
+  const canEditActive = Boolean(canEdit && (!activeProject?.is_shared || activeProject.access_level === 'edit'));
+
+  const handleAcceptInvite = async (memberId: number) => {
+    try {
+      const res = await apiFetch<{ project_id: number }>(`/sharing/invitations/${memberId}/accept`, { method: 'POST' });
+      toast('Invitation accepted! Project linked to your workspace.', 'success');
+      await Promise.all([refreshProjects(), refreshPendingInvites()]);
+      setActiveProjectId(res.project_id);
+    } catch (err: any) {
+      toast(err.message, 'error');
+    }
+  };
+
+  const handleDeclineInvite = async (memberId: number) => {
+    try {
+      await apiFetch(`/sharing/invitations/${memberId}/decline`, { method: 'POST' });
+      toast('Invitation declined', 'info');
+      await refreshPendingInvites();
+    } catch (err: any) {
+      toast(err.message, 'error');
+    }
+  };
 
   return (
     <div className="space-y-6">
@@ -322,6 +348,9 @@ export const ProjectsPage: React.FC = () => {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setLabCodeOpen(true)}>
+            <KeyRound className="w-3.5 h-3.5" /> {user?.role === 'PI' ? 'Lab Codes' : 'Use Lab Code'}
+          </Button>
           {activeProject && (
             <Button
               variant="outline"
@@ -338,6 +367,42 @@ export const ProjectsPage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Pending PI / Collaborator Invitations */}
+      {pendingInvites.length > 0 && (
+        <Card
+          title={`Pending Project Invitations (${pendingInvites.length})`}
+          subtitle="Accept to link a researcher's project to your workspace."
+          className="border-teal-300 dark:border-teal-700 bg-teal-50/40 dark:bg-teal-900/15"
+        >
+          <div className="space-y-2">
+            {pendingInvites.map((inv) => (
+              <div
+                key={inv.id}
+                className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg bg-white dark:bg-navy-900 border border-teal-200 dark:border-teal-800 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="font-semibold text-navy-900 dark:text-white">{inv.project_title}</div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Shared by <strong>{inv.invited_by_name}</strong> ({inv.invited_by_email}) • Access:{' '}
+                    <Badge tone={inv.permission === 'edit' ? 'teal' : 'amber'}>
+                      {inv.permission === 'edit' ? 'View & Edit' : 'View Only'}
+                    </Badge>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button variant="outline" size="sm" onClick={() => handleDeclineInvite(inv.id)}>
+                    Decline
+                  </Button>
+                  <Button size="sm" onClick={() => handleAcceptInvite(inv.id)}>
+                    Accept &amp; Link
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       {projects.length === 0 ? (
         <EmptyState
@@ -368,12 +433,22 @@ export const ProjectsPage: React.FC = () => {
                   <div className={`text-xs mt-1.5 ${selected ? 'text-slate-300' : 'text-slate-500 dark:text-slate-400'}`}>
                     PI: {p.pi_name}
                   </div>
-                  <div className="flex items-center gap-2 mt-2">
+                  <div className="flex flex-wrap items-center gap-2 mt-2">
                     {p.is_demo && <Badge tone="amber">SIMULATED DEMO</Badge>}
+                    {p.is_shared && (
+                      <Badge tone={p.access_level === 'edit' ? 'teal' : 'amber'}>
+                        Shared · {p.access_level === 'edit' ? 'Edit' : 'View Only'}
+                      </Badge>
+                    )}
                     <span className={`text-[11px] ${selected ? 'text-teal-300' : 'text-slate-400'}`}>
                       {p.groups.length} group(s)
                     </span>
                   </div>
+                  {p.is_shared && p.owner_name && (
+                    <div className={`text-[10px] mt-1 ${selected ? 'text-slate-300' : 'text-slate-400'}`}>
+                      Shared by {p.owner_name}
+                    </div>
+                  )}
                 </button>
               );
             })}
@@ -387,7 +462,10 @@ export const ProjectsPage: React.FC = () => {
                 actions={
                   <div className="flex flex-wrap items-center gap-2">
                     {activeProject.is_demo ? <Badge tone="amber">SIMULATED DEMO DATA</Badge> : <Badge tone="teal">{activeProject.status}</Badge>}
-                    {canEdit && (
+                    <Button variant="secondary" size="sm" onClick={() => setShareOpen(true)} title="Share or link PI / collaborators">
+                      <Share2 className="w-3.5 h-3.5" /> {isOwnerOfActive ? 'Share / Link PI' : 'Collaborators'}
+                    </Button>
+                    {canEditActive && isOwnerOfActive && (
                       <Button variant="danger" size="sm" onClick={handleDeleteProject} title="Delete this research project">
                         <Trash2 className="w-3.5 h-3.5" /> Delete Project
                       </Button>
@@ -678,6 +756,9 @@ export const ProjectsPage: React.FC = () => {
           </div>
         </div>
       </Modal>
+
+      <ShareProjectModal open={shareOpen} onClose={() => setShareOpen(false)} project={activeProject} />
+      <LabCodeModal open={labCodeOpen} onClose={() => setLabCodeOpen(false)} />
     </div>
   );
 };

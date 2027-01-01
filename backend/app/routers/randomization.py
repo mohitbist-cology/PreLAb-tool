@@ -28,7 +28,7 @@ def execute_randomization(
     db: Session = Depends(get_db),
     current_user: User = Depends(require_roles("PI", "Researcher")),
 ):
-    project = get_owned_project_or_404(db, payload.project_id, current_user)
+    project = get_owned_project_or_404(db, payload.project_id, current_user, require_write=True)
 
     groups = (
         db.query(ExperimentalGroup)

@@ -329,7 +329,7 @@ def create_or_update_dose_plan(
 ):
     from app.models import BodyWeightRecord, Project
 
-    get_owned_project_or_404(db, payload.project_id, current_user)
+    get_owned_project_or_404(db, payload.project_id, current_user, require_write=True)
     group = (
         db.query(ExperimentalGroup)
         .filter(ExperimentalGroup.id == payload.group_id, ExperimentalGroup.project_id == payload.project_id)
@@ -433,7 +433,7 @@ def update_dose_plan(
     plan = db.query(DosePlan).filter(DosePlan.id == plan_id).first()
     if not plan:
         raise HTTPException(status_code=404, detail="Dose plan not found.")
-    get_owned_project_or_404(db, plan.project_id, current_user)
+    get_owned_project_or_404(db, plan.project_id, current_user, require_write=True)
     data = payload.model_dump(exclude={"manual_weights_g"})
     data["concentration"] = float(data["concentration"]) if (data.get("concentration") is not None and data["concentration"] > 0) else 0.0
     prev_plan = {k: getattr(plan, k) for k in data.keys()}
@@ -474,7 +474,7 @@ def delete_dose_plan(
     plan = db.query(DosePlan).filter(DosePlan.id == plan_id).first()
     if not plan:
         raise HTTPException(status_code=404, detail="Dose plan not found.")
-    get_owned_project_or_404(db, plan.project_id, current_user)
+    get_owned_project_or_404(db, plan.project_id, current_user, require_write=True)
     pid, drug = plan.project_id, plan.drug_name
     record_undo(
         db,

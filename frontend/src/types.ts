@@ -51,6 +51,20 @@ export interface Project {
   created_at: string;
   updated_at: string;
   groups: ExperimentalGroup[];
+  access_level?: 'owner' | 'edit' | 'view';
+  is_shared?: boolean;
+  owner_name?: string | null;
+  owner_email?: string | null;
+}
+
+export interface ProjectInvitation {
+  id: number;
+  project_id: number;
+  project_title: string;
+  invited_by_name: string;
+  invited_by_email: string;
+  permission: 'view' | 'edit';
+  created_at?: string | null;
 }
 
 export interface Subject {

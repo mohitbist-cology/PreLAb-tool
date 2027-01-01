@@ -65,7 +65,7 @@ def create_custom_assay(
     current_user: User = Depends(require_roles("PI", "Researcher")),
 ):
     if payload.project_id is not None:
-        get_owned_project_or_404(db, payload.project_id, current_user)
+        get_owned_project_or_404(db, payload.project_id, current_user, require_write=True)
     assay = BehavioralAssay(
         project_id=payload.project_id,
         name=payload.name.strip(),
@@ -112,7 +112,7 @@ def save_session(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    get_owned_project_or_404(db, payload.project_id, current_user)
+    get_owned_project_or_404(db, payload.project_id, current_user, require_write=True)
     assay = db.query(BehavioralAssay).filter(BehavioralAssay.id == payload.assay_id).first()
     if not assay:
         raise HTTPException(status_code=404, detail="Behavioral assay not found.")
@@ -283,7 +283,7 @@ def amend_event(
     if not ev:
         raise HTTPException(status_code=404, detail="Event not found.")
     sess = ev.session
-    get_owned_project_or_404(db, sess.project_id, current_user)
+    get_owned_project_or_404(db, sess.project_id, current_user, require_write=True)
 
     prev_state = {
         "start_time_sec": ev.start_time_sec,
